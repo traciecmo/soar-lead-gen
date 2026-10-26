@@ -1,0 +1,17 @@
+{
+  "name": "infuseos-prospecting",
+  "version": "0.1.0",
+  "private": true,
+  "description": "InfuseOS Prospecting — transparent, provenance-first prospect and contact intelligence for multi-workspace teams.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server/index.js",
+    "worker": "node --disable-warning=ExperimentalWarning src/server/worker.js",
+    "seed": "node --disable-warning=ExperimentalWarning scripts/seed.js",
+    "migrate": "node --disable-warning=ExperimentalWarning scripts/migrate.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "build:preview": "node scripts/build-preview.js"
+  },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

@@ -1,0 +1,76 @@
+// Server-only security primitives: password hashing, session tokens, CSRF, credential vault.
+import { scryptSync, randomBytes, timingSafeEqual, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+
+export function hashPassword(pw) {
+  if (typeof pw !== 'string' || pw.length < 12) throw new Error('Password must be at least 12 characters.');
+  const salt = randomBytes(16);
+  const key = scryptSync(pw, salt, 32, SCRYPT);
+  return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
+}
+export function verifyPassword(pw, stored) {
+  try {
+    const [alg, s, k] = String(stored || '').split('$');
+    if (alg !== 'scrypt') return false;
+    const key = scryptSync(String(pw), Buffer.from(s, 'base64'), 32, SCRYPT);
+    const want = Buffer.from(k, 'base64');
+    return want.length === key.length && timingSafeEqual(key, want);
+  } catch { return false; }
+}
+// Constant work for unknown users so login timing does not reveal which emails exist.
+const DUMMY = hashPassword('dummy-password-for-timing');
+export const verifyAgainstDummy = (pw) => verifyPassword(pw, DUMMY);
+
+export function generatePassword() {
+  return randomBytes(15).toString('base64url');
+}
+export const newToken = () => randomBytes(32).toString('base64url');
+export const tokenHash = (t) => createHash('sha256').update(String(t)).digest('hex');
+export function safeEqual(a, b) {
+  const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || ''));
+  return x.length === y.length && x.length > 0 && timingSafeEqual(x, y);
+}
+
+// AES-256-GCM vault. Key from FI_VAULT_KEY (base64, 32 bytes). AAD binds each secret to its workspace
+// and provider, so a ciphertext copied to another workspace will not decrypt.
+export class Vault {
+  constructor(keyB64) {
+    const key = Buffer.from(String(keyB64 || ''), 'base64');
+    if (key.length !== 32) throw new Error('FI_VAULT_KEY must be 32 bytes, base64-encoded.');
+    this.key = key;
+  }
+  async encrypt(plain, aad) {
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', this.key, iv);
+    c.setAAD(Buffer.from(aad));
+    const enc = Buffer.concat([c.update(String(plain), 'utf8'), c.final()]);
+    return `v1:${iv.toString('base64')}:${c.getAuthTag().toString('base64')}:${enc.toString('base64')}`;
+  }
+  async decrypt(blob, aad) {
+    const [v, iv, tag, data] = String(blob).split(':');
+    if (v !== 'v1') throw new Error('Unknown vault format');
+    const d = createDecipheriv('aes-256-gcm', this.key, Buffer.from(iv, 'base64'));
+    d.setAAD(Buffer.from(aad));
+    d.setAuthTag(Buffer.from(tag, 'base64'));
+    return Buffer.concat([d.update(Buffer.from(data, 'base64')), d.final()]).toString('utf8');
+  }
+}
+// Development helper: create a local vault key file readable only by the current user.
+export function devVaultKey(path) {
+  if (existsSync(path)) return readFileSync(path, 'utf8').trim();
+  mkdirSync(dirname(path), { recursive: true });
+  const k = randomBytes(32).toString('base64');
+  writeFileSync(path, k + '\n', { mode: 0o600 });
+  return k;
+}
+
+// Redact anything that looks like a secret before it reaches logs.
+export function redact(s) {
+  return String(s)
+    .replace(/(Bearer\s+)[A-Za-z0-9._\-]+/gi, '$1[redacted]')
+    .replace(/(api[_-]?key|token|secret|password)(["'=:\s]+)[^\s"',&]+/gi, '$1$2[redacted]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]');
+}
