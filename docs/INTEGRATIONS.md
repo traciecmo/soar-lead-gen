@@ -16,9 +16,10 @@ Cost: Free plan has 50 credits/month. Starter is $49/month (or $34/month billed 
 1. Create a Hunter account. Pick a plan **only when you're ready**; the Free plan is enough to test.
 2. Copy your API key (Dashboard → API).
 3. In InfuseOS as a workspace admin: **Export & CRM → Data providers → Hunter.io → Add API key**. It's encrypted, bound to this workspace and never shown again.
-4. **Data Settings → Limits & retention**: set the monthly cap and per-user daily limit, then tick "Approve paid Hunter.io usage".
-5. On the server set `FI_ALLOW_PAID_PROVIDERS=true` and restart.
-6. Every run then shows its credit cost and requires typing the credit amount. Runs above the approval threshold need an admin.
+4. Click **Test connection** next to Hunter. It's free and shows your plan and remaining credits.
+5. **Data Settings → Limits & retention**: set the monthly cap and per-user daily limit, then tick "Approve paid Hunter.io usage".
+6. On the server set `FI_ALLOW_PAID_PROVIDERS=true` and restart (already set in `render.yaml`).
+7. Every run then shows its credit cost and requires typing the credit amount. Runs above the approval threshold need an admin.
 
 Licensing: Hunter's terms make your organization the data controller and prohibit resale or building a competing database. Keep its data in the workspace that paid for it.
 
@@ -27,7 +28,9 @@ Licensing: Hunter's terms make your organization the data controller and prohibi
 2. **Prospects & Lists** → select → **Export for GoHighLevel**. A reviewer or admin approves the export.
 3. Download the CSV from **Export & CRM**. Approval, suppression and licensing are re-checked when the file is generated, and each download records a SHA-256 manifest in the audit log.
 4. In GoHighLevel (Fractional Impact's own sub-account): **Contacts → Import**, choose "Create and Update", tick "Don't update empty values", and map the columns. Create these custom fields first: `Job Title`, `ICP Segment`, `Fit Score`, `InfuseOS Prospect ID`, `Data Provenance`, `Approved By`, `Approved At`.
-5. Tags `infuse-prospect`, `icp-…`, `batch-…` and (by default) `no-sms-no-call` are included. Add a sub-account workflow that sets SMS and Call DND on that tag. Keep InfuseOS imports out of broad "new contact" automations by filtering triggers on `infuse-prospect`.
+5. Back in InfuseOS, click **Mark imported** on that export. Approved, unsuppressed prospects in it move to "In CRM".
+6. Keep suppression in sync: in GoHighLevel, filter contacts to DND or unsubscribed, export to CSV, and import it under **Data Settings → Suppression → Import a do-not-contact list**. Do this before each new export.
+7. Tags `infuse-prospect`, `icp-…`, `batch-…` and (by default) `no-sms-no-call` are included. Add a sub-account workflow that sets SMS and Call DND on that tag. Keep InfuseOS imports out of broad "new contact" automations by filtering triggers on `infuse-prospect`.
 
 ## 4. GoHighLevel API sync (built and tested against a mock; disabled until you enable it)
 Recommended setup for an **agency account**: use a **Private Integration Token (PIT) created inside Fractional Impact's own sub-account**, not at agency level. A sub-account PIT can only reach that one location, so it can never touch a client's sub-account.

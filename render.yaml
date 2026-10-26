@@ -1,0 +1,30 @@
+# Render Blueprint for InfuseOS Prospecting. In Render: New → Blueprint → pick this repo.
+# Starter plan (~$7/month) is needed for the persistent disk that holds the database.
+services:
+  - type: web
+    name: infuseos-prospecting
+    runtime: node
+    plan: starter
+    region: ohio
+    buildCommand: npm ci --include=dev && npm run build:preview
+    startCommand: npm start
+    healthCheckPath: /healthz
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: FI_DB_PATH
+        value: /var/data/infuse-prospect.db
+      - key: FI_VAULT_KEY
+        generateValue: true   # random secret created once by Render; keep it, or stored API keys can't be decrypted
+      - key: FI_ALLOW_PAID_PROVIDERS
+        value: "true"         # Hunter still needs a stored key, admin approval and typed confirmation per run
+      - key: FI_ALLOW_LIVE_CRM
+        value: "false"        # CSV-only GoHighLevel for now

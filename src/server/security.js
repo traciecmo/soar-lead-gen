@@ -37,10 +37,14 @@ export function safeEqual(a, b) {
 // AES-256-GCM vault. Key from FI_VAULT_KEY (base64, 32 bytes). AAD binds each secret to its workspace
 // and provider, so a ciphertext copied to another workspace will not decrypt.
 export class Vault {
+  // Accepts a 32-byte base64 key, or any secret of 32+ characters (e.g. a host-generated value),
+  // which is stretched to 32 bytes with SHA-256.
   constructor(keyB64) {
-    const key = Buffer.from(String(keyB64 || ''), 'base64');
-    if (key.length !== 32) throw new Error('FI_VAULT_KEY must be 32 bytes, base64-encoded.');
-    this.key = key;
+    const raw = String(keyB64 || '');
+    const key = Buffer.from(raw, 'base64');
+    if (key.length === 32 && /^[A-Za-z0-9+/]+={0,2}$/.test(raw)) this.key = key;
+    else if (raw.length >= 32) this.key = createHash('sha256').update(raw).digest();
+    else throw new Error('FI_VAULT_KEY must be a 32-byte base64 key or a random secret of at least 32 characters.');
   }
   async encrypt(plain, aad) {
     const iv = randomBytes(12);

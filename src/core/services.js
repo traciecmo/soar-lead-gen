@@ -262,6 +262,18 @@ export class Platform {
     await this.audit(ctx, 'credential.removed', { workspaceId: ws.id, details: { provider } });
     return { provider, configured: false };
   }
+  // Free check that a stored key works and how many credits remain. Spends nothing.
+  async testConnection(ctx, workspaceId, { provider }) {
+    const { ws } = await this.#access(ctx, workspaceId, 'credentials.write');
+    if (provider !== 'hunter') throw invalid('Connection tests are available for Hunter.io.');
+    const key = await this.#secret(ws.id, 'hunter');
+    if (!key) throw invalid('No Hunter API key is stored for this workspace.');
+    let result;
+    try { result = { ok: true, ...(await this.providers.hunter.account({ apiKey: key })) }; }
+    catch (e) { if (!(e instanceof ProviderError)) throw e; result = { ok: false, error: e.message }; }
+    await this.audit(ctx, 'credential.tested', { workspaceId: ws.id, details: { provider, ok: result.ok } });
+    return { ...result, checkedAt: this.now() };
+  }
   async #secret(wsId, provider) {
     const c = await this.store.findOne('connections', { workspaceId: wsId, provider });
     if (!c || !this.vault) return null;
@@ -1485,6 +1497,23 @@ export class Platform {
     await this.audit(ctx, 'export.downloaded', { workspaceId: ws.id, targetType: 'export', targetId: ex.id, details: { rows: out.rowCount, sha256: out.sha256 } });
     return { filename, csv: out.csv, manifest };
   }
+  // Closes the loop for CSV-only GoHighLevel: after you import the file in GoHighLevel, mark it here so
+  // those prospects move to "In CRM". Re-checks approval and suppression first.
+  async confirmCsvImported(ctx, workspaceId, id) {
+    const { ws } = await this.#access(ctx, workspaceId, 'export.request');
+    const ex = await this.#record('exports', id, ws.id, 'Export');
+    if (ex.status !== 'downloaded') throw conflict('Download the file before marking it imported.');
+    if (ex.importedAt) throw conflict('Already marked as imported.');
+    const settings = await this.#settings(ws.id);
+    const { rows } = await this.#exportRows(ws, ex.prospectIds, settings);
+    for (const r of rows) {
+      await this.store.update('prospects', r.prospect.id, { stage: 'in_crm', crm: { provider: 'ghl', mode: 'csv', exportId: ex.id, at: this.now(), action: 'imported by CSV', synthetic: r.synthetic }, lastActivityAt: this.now() });
+      await this.#activity(ctx, ws.id, r.prospect.id, 'crm', `Marked as imported into GoHighLevel by CSV${r.synthetic ? ' (synthetic record)' : ''}`);
+    }
+    await this.store.update('exports', ex.id, { importedAt: this.now(), importedBy: ctx.user.id, importedCount: rows.length });
+    await this.audit(ctx, 'export.marked_imported', { workspaceId: ws.id, targetType: 'export', targetId: ex.id, details: { rows: rows.length } });
+    return { marked: rows.length, skipped: ex.prospectIds.length - rows.length };
+  }
   async listExports(ctx, workspaceId) {
     const { ws } = await this.#access(ctx, workspaceId, 'workspace.read');
     return (await this.store.find('exports', { workspaceId: ws.id })).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
@@ -1610,6 +1639,37 @@ export class Platform {
     const doc = await this.#addSuppressionInternal(ws, { kind, value, reason, scope, createdBy: ctx.user.id, note });
     await this.audit(ctx, 'suppression.added', { workspaceId: ws.id, targetType: 'suppression', targetId: doc.id, details: { kind, scope } });
     return publicSuppression(doc);
+  }
+  // Bulk do-not-contact import, e.g. a GoHighLevel contacts export filtered to DND or unsubscribed.
+  // Every row in the file is suppressed by its email and/or phone.
+  async importSuppressions(ctx, workspaceId, { text, reason, filename }) {
+    const { ws } = await this.#access(ctx, workspaceId, 'suppression.write');
+    if (typeof text !== 'string' || !text.length) throw invalid('The file is empty.');
+    if (text.length > MAX_IMPORT_BYTES) throw invalid('File too large (25 MB max).');
+    const { headers, records } = parseCsv(text);
+    if (records.length > MAX_IMPORT_ROWS) throw invalid(`Too many rows (${records.length}).`);
+    const find = (names) => headers.find((h) => names.includes(h.toLowerCase().replace(/[^a-z]/g, '')));
+    const ec = find(['email', 'emailaddress', 'workemail', 'businessemail']);
+    const pc = find(['phone', 'phonenumber', 'mobile', 'mobilephone', 'workphone']);
+    if (!ec && !pc) throw invalid('No Email or Phone column found.');
+    const why = str(reason, 200) || `Imported do-not-contact list${filename ? ` (${str(filename, 80)})` : ''}`;
+    const out = { rows: records.length, added: 0, alreadyListed: 0, invalid: 0 };
+    for (const r of records) {
+      let any = false;
+      for (const [kind, col] of [['email', ec], ['phone', pc]]) {
+        if (!col || !r[col]) continue;
+        const h = await this.#hash(ws.orgId, kind, r[col]);
+        if (!h) continue;
+        any = true;
+        const exists = await this.store.findOne('suppressions', { scopeKey: ws.id, hash: h });
+        if (exists) { out.alreadyListed++; continue; }
+        await this.#addSuppressionInternal(ws, { kind, value: r[col], reason: why, scope: 'workspace', createdBy: ctx.user.id });
+        out.added++;
+      }
+      if (!any) out.invalid++;
+    }
+    await this.audit(ctx, 'suppression.imported', { workspaceId: ws.id, details: { rows: out.rows, added: out.added } });
+    return out;
   }
   async listSuppressions(ctx, workspaceId) {
     const { ws } = await this.#access(ctx, workspaceId, 'suppression.read');

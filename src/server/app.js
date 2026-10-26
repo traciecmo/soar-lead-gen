@@ -14,16 +14,16 @@ const LOCK_MS = 15 * 60 * 1000;
 // Methods callable from the browser. Each is (ctx, ...args) on Platform and enforces its own permissions.
 export const RPC_METHODS = new Set([
   'listWorkspaces', 'createWorkspace', 'listUsers', 'verifyAuditChain', 'me', 'setMember', 'listMembers',
-  'getSettings', 'updateSettings', 'setCredential', 'removeCredential', 'listConnections',
+  'getSettings', 'updateSettings', 'setCredential', 'removeCredential', 'testConnection', 'listConnections',
   'listIcps', 'createIcp', 'updateIcp', 'archiveIcp', 'installStarterProfiles',
   'importFile', 'listDatasets', 'searchCompanies', 'searchContacts', 'getCompany', 'getContact', 'saveSearch', 'listSavedSearches', 'deleteSavedSearch',
   'usageSummary', 'estimateEnrichment', 'requestEnrichment', 'approveJob', 'cancelJob', 'listJobs', 'getJob',
   'saveProspect', 'listProspects', 'getProspect', 'updateProspect', 'qualifyProspect', 'approveProspect', 'deleteProspect',
   'correctField', 'findDuplicates', 'mergeRecords', 'addNote', 'createTask', 'updateTask', 'listTasks', 'createList', 'updateList', 'listLists', 'deleteList',
   'generateResearch', 'generateDraft', 'updateDraft',
-  'previewExport', 'requestExport', 'approveExport', 'downloadExport', 'listExports',
+  'previewExport', 'requestExport', 'approveExport', 'downloadExport', 'confirmCsvImported', 'listExports',
   'requestCrmSync', 'approveCrmSync', 'listCrmBatches',
-  'addSuppression', 'listSuppressions', 'removeSuppression', 'createPrivacyRequest', 'listPrivacyRequests', 'resolvePrivacyRequest', 'runRetention',
+  'addSuppression', 'importSuppressions', 'listSuppressions', 'removeSuppression', 'createPrivacyRequest', 'listPrivacyRequests', 'resolvePrivacyRequest', 'runRetention',
   'listAudit', 'overview',
 ]);
 
@@ -176,7 +176,8 @@ export function createApp({ platform, store, publicDir, secureCookies = false, l
     const t0 = Date.now();
     const url = new URL(req.url, 'http://local');
     try {
-      if (url.pathname.startsWith('/api/')) await api(req, res, url);
+      if (url.pathname === '/healthz') { headers(res, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }); res.writeHead(200); res.end('ok'); }
+      else if (url.pathname.startsWith('/api/')) await api(req, res, url);
       else if (req.method === 'GET') await staticFile(req, res, url);
       else { headers(res); res.writeHead(405); res.end(); }
     } catch (e) {

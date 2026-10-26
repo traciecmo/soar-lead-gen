@@ -11,4 +11,6 @@ const { user } = await platform.bootstrapOrg({ orgName, owner: { email, name: na
 await store.update('users', user.id, { mustChangePassword: true });
 const ws = await platform.createWorkspace({ user }, { name: `${orgName} — Prospecting`, kind: 'internal' });
 await platform.installStarterProfiles({ user }, ws.id);
+// Caps sized for Hunter's free plan (50 credits/month). Raise them in Data Settings if you upgrade.
+await platform.updateSettings({ user }, ws.id, { monthlyCreditCap: 50, perUserDailyCredits: 25, approvalThresholdCredits: 10, senderName: name || '', senderOrg: orgName });
 process.stdout.write(`Owner created. Temporary password (shown once): ${temp}\n`);

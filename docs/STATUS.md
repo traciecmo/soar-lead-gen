@@ -1,4 +1,4 @@
-# InfuseOS Prospecting — status (paused 2026-10-26)
+# InfuseOS Prospecting — status (2026-10-26)
 
 Code is in infuseos-prospecting.zip; the preview is published as the "InfuseOS Prospecting" artifact.
 
@@ -21,3 +21,9 @@ Code is in infuseos-prospecting.zip; the preview is published as the "InfuseOS P
 
 ## Cost estimate (assumptions in research/02)
 Hosting ~$7–12/mo + Hunter $0 (free) or $49/mo + optional AI summaries <$5/mo ≈ $10–65/mo, vs Seamless Basic reportedly ~$147/user/mo billed annually (third-party figure).
+
+## Update 2026-10-26 (afternoon)
+Decisions: Hunter.io free plan; host on Render; GoHighLevel CSV only (no API token for now).
+Added: render.yaml + docs/DEPLOY-RENDER.md, /healthz, Hunter "Test connection" (free), owner caps sized for the free plan (50/month),
+"Mark imported" for GHL CSV exports, import of GHL DND/unsubscribe lists into suppression. 93/93 tests pass.
+Next: Tracie creates a private GitHub repo + Render account; deploy; create owner; import SEC file; add Hunter key.

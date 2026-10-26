@@ -210,10 +210,10 @@ async function viewOverview(main) {
 }
 function capabilityLegend() {
   const rows = [
-    ['good', 'Working', 'Profiles, search over imported data, fit evidence, prospects, lists, pipeline, tasks, notes, corrections, duplicate merge, suppression, deletion requests, retention, audit log, cost controls, GoHighLevel CSV export.'],
-    ['sim', 'Simulated', 'Mock enrichment provider (synthetic *.example records only) and CRM sync until an admin connects GoHighLevel.'],
-    ['warn', 'Blocked until you approve', 'Hunter.io enrichment and email verification (needs API key, admin approval and server flag). Live GoHighLevel sync (needs token, location ID, server flag and second-person approval).'],
-    ['', 'Planned', 'GoHighLevel DND webhook read-back, firm-website research fetcher, People Data Labs adapter for recruiting, outreach sending (deliberately not in this version).'],
+    ['good', 'Working', 'Profiles, search over imported data, fit evidence, prospects, lists, pipeline, tasks, notes, corrections, duplicate merge, suppression (incl. importing GoHighLevel DND/unsubscribe lists), deletion requests, retention, audit log, cost controls, GoHighLevel CSV export with "mark imported".'],
+    ['sim', 'Simulated', 'Mock enrichment provider (synthetic *.example records only). API sync to GoHighLevel stays simulated: you chose CSV-only for now.'],
+    ['warn', 'Ready once you add a key', 'Hunter.io on the free plan (50 credits/month): add the API key, test the connection, approve usage.'],
+    ['', 'Planned', 'Live GoHighLevel API sync and opportunities, firm-website research fetcher, People Data Labs for recruiting. Outreach sending is deliberately not in this version.'],
   ];
   return h('section', { class: 'panel' }, h('h2', {}, 'What works today'), h('div', { class: 'legend' }, rows.map(([tone, l, d]) => [h('span', { class: 'chip ' + tone }, l), h('span', { class: 'small' }, d)])));
 }
@@ -572,7 +572,7 @@ function reasonModal(title, label, fn) {
   modal(title, h('label', { class: 'field' }, label, t), [h('button', { class: 'btn primary', onclick: async () => { if (await act(() => fn(t.value), 'Saved')) closeModal(); } }, 'Save')]);
 }
 function confirmModal(title, text, verb, fn) {
-  modal(title, h('p', {}, text), [h('button', { class: 'btn danger', onclick: async () => { try { await fn(); closeModal(); toast('Done'); } catch {} } }, verb)]);
+  modal(title, h('p', {}, text), [h('button', { class: 'btn danger', onclick: async () => { try { const r = await fn(); closeModal(); if (r !== true) toast('Done'); } catch {} } }, verb)]);
 }
 
 // ================= Prospects & lists =================
@@ -713,7 +713,9 @@ async function viewIntegrations(main) {
       exports.map((x) => h('tr', {}, h('td', { class: 'small' }, `${fmtDate(x.createdAt)} · ${x.requestedByName}`), h('td', { class: 'num' }, x.prospectIds.length), h('td', { class: 'small' }, x.purpose || '—'), h('td', {}, h('span', { class: 'chip ' + ({ approved: 'good', downloaded: 'good', pending_approval: 'warn', rejected: 'bad' }[x.status] || '') }, x.status.replace(/_/g, ' '))),
         h('td', {}, h('div', { class: 'row' },
           x.status === 'pending_approval' && can('export.approve') ? [h('button', { class: 'btn small primary', onclick: () => act(() => call('approveExport', S.wsId, x.id, { decision: 'approve' }), 'Export approved') }, 'Approve'), h('button', { class: 'btn small', onclick: () => act(() => call('approveExport', S.wsId, x.id, { decision: 'reject' }), 'Rejected') }, 'Reject')] : null,
-          ['approved', 'downloaded'].includes(x.status) && can('export.request') ? h('button', { class: 'btn small', onclick: () => downloadExport(x.id) }, api.mode === 'preview' ? 'View CSV' : 'Download CSV') : null)))))) : h('p', { class: 'muted' }, 'No exports yet.')));
+          ['approved', 'downloaded'].includes(x.status) && can('export.request') ? h('button', { class: 'btn small', onclick: () => downloadExport(x.id) }, api.mode === 'preview' ? 'View CSV' : 'Download CSV') : null,
+          x.status === 'downloaded' && !x.importedAt && can('export.request') ? h('button', { class: 'btn small primary', title: 'After importing the file in GoHighLevel', onclick: () => confirmModal('Mark as imported into GoHighLevel', 'Confirm you imported this file into GoHighLevel. Approved, unsuppressed prospects in it move to "In CRM".', 'Mark imported', async () => { const r = await call('confirmCsvImported', S.wsId, x.id); closeModal(); await render(); toast(`${r.marked} moved to In CRM${r.skipped ? `, ${r.skipped} skipped (no longer eligible)` : ''}`); return true; }) }, 'Mark imported') : null,
+          x.importedAt ? h('span', { class: 'chip good' }, `Imported ${fmtDate(x.importedAt)}`) : null)))))) : h('p', { class: 'muted' }, 'No exports yet.')));
   // CRM batches
   put(main, h('section', { class: 'panel stack' }, h('h2', {}, 'GoHighLevel sync batches'),
     h('div', { class: 'row' }, h('span', { class: 'chip ' + (conns.crm.status === 'live_ready' ? 'good' : 'sim') }, conns.crm.status === 'live_ready' ? 'Live ready' : 'Simulated'), h('span', { class: 'small muted' }, `Mode: ${conns.crm.mode} · token ${conns.crm.configured ? 'stored' : 'not stored'} · location ${conns.crm.locationId || 'not set'} · server live flag ${conns.crm.liveAllowedByServer ? 'on' : 'off'}`)),
@@ -724,7 +726,8 @@ async function viewIntegrations(main) {
   put(main, h('section', { class: 'panel stack' }, h('h2', {}, 'Data providers'),
     h('div', { class: 'table-wrap' }, h('table', {}, h('tr', {}, h('th', {}, 'Provider'), h('th', {}, 'Status'), h('th', {}, 'Details'), h('th', {}, '')),
       conns.providers.map((p) => h('tr', {}, h('td', {}, h('b', {}, p.label), h('div', { class: 'small muted' }, p.kind)), h('td', {}, h('span', { class: 'chip ' + (p.status === 'live' ? 'good' : p.status === 'simulated' ? 'sim' : 'warn') }, p.status)), h('td', { class: 'small' }, p.reason),
-        h('td', {}, p.id !== 'mock' && can('credentials.write') ? h('button', { class: 'btn small', onclick: () => credentialModal(p.id, p.label) }, p.configured ? 'Replace key' : 'Add API key') : null)))))));
+        h('td', {}, h('div', { class: 'row' }, p.id !== 'mock' && can('credentials.write') ? h('button', { class: 'btn small', onclick: () => credentialModal(p.id, p.label) }, p.configured ? 'Replace key' : 'Add API key') : null,
+          p.id === 'hunter' && p.configured && can('credentials.write') ? h('button', { class: 'btn small', title: 'Free check: no credits used', onclick: async () => { const r = await call('testConnection', S.wsId, { provider: 'hunter' }); const c = r.credits || r.searches; toast(r.ok ? `Hunter connected: ${r.plan} plan${c ? `, ${c.available ?? '?'} available, ${c.used ?? '?'} used` : ''}${r.resetDate ? `, resets ${r.resetDate}` : ''}` : `Hunter: ${r.error}`, !r.ok); } }, 'Test connection') : null))))))));
   if (can('crm.configure')) {
     const loc = h('input', { id: 'crm-loc', value: settings.crm.locationId || '', placeholder: 'Sub-account (location) ID' });
     const mode = h('select', { id: 'crm-mode' }, h('option', { value: 'simulated', selected: settings.crm.mode === 'simulated' }, 'Simulated'), h('option', { value: 'live', selected: settings.crm.mode === 'live', disabled: !settings.server.allowLiveCrm }, `Live${settings.server.allowLiveCrm ? '' : ' (disabled on server)'}`));
@@ -819,6 +822,18 @@ async function tabSuppression(box) {
       h('div', { class: 'form-grid' }, h('label', { class: 'field' }, 'Type', kind), h('label', { class: 'field' }, 'Value', val), h('label', { class: 'field' }, 'Reason', reason), scope ? h('label', { class: 'field' }, 'Applies to', scope) : null),
       h('p', { class: 'small muted', style: 'margin:0' }, 'Only a one-way fingerprint and a masked hint are stored. Suppressed people stay visible as suppressed but are excluded from saving, drafts, exports and CRM sync, including when re-imported or re-enriched.'),
       h('div', {}, h('button', { class: 'btn primary', onclick: () => act(() => call('addSuppression', S.wsId, { kind: kind.value, value: val.value, reason: reason.value, scope: scope?.value || 'workspace' }), 'Suppressed') }, 'Suppress'))));
+    const sf = h('input', { type: 'file', id: 'sp-file', accept: '.csv,text/csv' });
+    const sr = h('input', { id: 'sp-file-reason', placeholder: 'e.g. GoHighLevel DND / unsubscribed export' });
+    put(box, h('section', { class: 'panel stack' }, h('h2', {}, 'Import a do-not-contact list'),
+      h('p', { class: 'small muted', style: 'margin:0' }, 'In GoHighLevel, filter contacts to DND or unsubscribed, export to CSV, and import it here. Every row is suppressed by its email and phone. Do this whenever you import new prospects into GoHighLevel.'),
+      h('div', { class: 'form-grid' }, h('label', { class: 'field' }, 'CSV file', sf), h('label', { class: 'field' }, 'Reason', sr)),
+      h('div', {}, h('button', { class: 'btn', onclick: async () => {
+        const f = sf.files[0];
+        if (!f) return toast('Choose a file first.', true);
+        const text = await f.text();
+        const r = await act(() => call('importSuppressions', S.wsId, { text, filename: f.name, reason: sr.value }));
+        if (r) toast(`${r.added} added to the suppression list · ${r.alreadyListed} already listed · ${r.invalid} rows without a usable email or phone`);
+      } }, 'Import list'))));
   }
   if (!can('suppression.read')) { put(box, h('div', { class: 'panel muted' }, 'Your role can add suppressions but not view the list.')); return; }
   const list = await call('listSuppressions', S.wsId);

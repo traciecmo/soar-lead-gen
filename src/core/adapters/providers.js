@@ -127,6 +127,14 @@ export class HunterProvider {
     }));
     return { people, chargeable: people.length > 0 };
   }
+  // GET /account is free. Field names vary by plan generation, so both shapes are read.
+  async account({ apiKey } = {}) {
+    const j = await this.#get('/account', {}, apiKey);
+    const d = j?.data || {};
+    const req = d.requests || {};
+    const pick = (o) => (o && typeof o === 'object' ? { used: o.used ?? null, available: o.available ?? null } : null);
+    return { plan: d.plan_name || d.plan_level || 'unknown', resetDate: d.reset_date || null, credits: pick(req.credits), searches: pick(req.searches), verifications: pick(req.verifications) };
+  }
   async verifyEmail({ email }, { apiKey } = {}) {
     const e = normEmail(email);
     if (!e) throw new ProviderError('bad_request', 'Invalid email.');

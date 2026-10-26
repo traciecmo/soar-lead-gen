@@ -83,6 +83,11 @@ test('security headers, no secrets in responses or logs, static traversal blocke
   const users = await (await rpc(s, 'listUsers', [])).text();
   assert.ok(!users.includes('scrypt$'));
 });
+test('health check answers without a session', async () => {
+  const r = await fetch(base + '/healthz');
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), 'ok');
+});
 test('logout invalidates the session', async () => {
   const s = await login('prospector');
   await fetch(base + '/api/logout', { method: 'POST', headers: { Cookie: s.cookie, 'X-CSRF-Token': s.csrf } });
