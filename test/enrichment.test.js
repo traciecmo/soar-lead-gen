@@ -144,8 +144,9 @@ test('Hunter adapter: key in header, statuses mapped, live run with flags on', a
   assert.equal(c.fields.email.sourceUrl, 'https://bluebonnetpa.example/team');
   await t.P.requestEnrichment(o, t.ws, { provider: 'hunter', action: 'email_verify', ids: [ana], confirmCredits: 0.5, idempotencyKey: 'v' });
   await t.P.runAllJobs();
-  const c2 = await t.store.get('contacts', ana);
-  assert.equal(c2.fields.email.status, 'catch_all');
+  const c2 = await t.P.getContact(o, t.ws, ana);
+  assert.equal(c2.contact.fields.email.status, 'catch_all');
+  assert.equal(c2.contact.fields.email.provenanceStatus, 'provider_supplied', 'deliverability is kept separate from provenance');
   const u = await t.P.usageSummary(o, t.ws);
   assert.equal(u.charged, 1.5);
   assert.equal(u.centsCharged, 3.68);

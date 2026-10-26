@@ -94,9 +94,9 @@ export const ROLE_LOCALPARTS = new Set(['info', 'contact', 'hello', 'admin', 'of
 
 // Suppression/tombstone hash: sha256 of kind + normalized value. Non-reversible identifier so deleted
 // people are not kept in readable form, yet re-imports of the same email/phone/domain are blocked.
-export function suppressionHash(kind, value) {
+export function suppressionHash(kind, value, salt = '') {
   const v = kind === 'email' ? normEmail(value) : kind === 'phone' ? normPhone(value) : kind === 'domain' ? normDomain(value) : String(value || '').trim().toLowerCase();
-  return v ? sha256(`${kind}:${v}`) : '';
+  return v ? sha256(`${salt}|${kind}:${v}`) : '';
 }
 
 // ---- CSV (RFC 4180) ----
@@ -126,8 +126,9 @@ export function parseCsv(text) {
 }
 export function csvCell(v) {
   let s = v == null ? '' : String(v);
-  // Neutralise spreadsheet formula injection.
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  // Neutralise spreadsheet formula injection. Plain phone numbers (+12145550101) and plain numbers
+  // (-12.5) cannot be formulas and are left intact so CRMs import them correctly.
+  if (/^[=+\-@\t\r]/.test(s) && !/^\+\d{8,15}$/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 export const toCsv = (headers, rows) => [headers.map(csvCell).join(','), ...rows.map((r) => headers.map((h) => csvCell(r[h])).join(','))].join('\r\n') + '\r\n';

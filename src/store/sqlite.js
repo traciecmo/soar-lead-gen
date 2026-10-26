@@ -34,6 +34,13 @@ export const MIGRATIONS = [
       db.exec(`CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;`);
     },
   },
+  {
+    version: 3,
+    name: 'unique audit sequence per organization',
+    up(db) {
+      db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ux_audit_0 ON audit (json_extract(data, '$.orgId'), json_extract(data, '$.seq'))`);
+    },
+  },
 ];
 
 export class SqliteStore {

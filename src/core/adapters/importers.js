@@ -105,6 +105,17 @@ export const CSV_ALIASES = {
 };
 
 export function parseUserCsv(headers, records, { overrideMapping } = {}) {
+  if (overrideMapping) {
+    // A user-supplied mapping may only point known target fields at real, non-sensitive columns.
+    if (typeof overrideMapping !== 'object' || Array.isArray(overrideMapping)) return { error: 'Column mapping must be an object of field → column.' };
+    const clean = {};
+    for (const [field, header] of Object.entries(overrideMapping)) {
+      if (!Object.hasOwn(CSV_ALIASES, field)) return { error: `"${field}" is not an importable field.` };
+      if (!headers.includes(header)) return { error: `Column "${header}" is not in the file.` };
+      if (!isProhibitedField(header)) clean[field] = header; // sensitive columns are dropped and reported below
+    }
+    overrideMapping = clean;
+  }
   const { mapping, unmapped } = overrideMapping ? { mapping: overrideMapping, unmapped: headers.filter((h) => !Object.values(overrideMapping).includes(h)) } : mapHeaders(headers, CSV_ALIASES);
   const prohibited = headers.filter((h) => isProhibitedField(h));
   const g = (r, f) => (mapping[f] ? r[mapping[f]] : undefined);

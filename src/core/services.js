@@ -3,7 +3,7 @@
 // browser preview both call these methods; neither can bypass them.
 import {
   AppError, forbidden, notFound, invalid, conflict, uid, nowIso, sha256, normEmail, normDomain, normPhone, normName,
-  suppressionHash, parseCsv, clone, str, daysBetween,
+  suppressionHash, parseCsv, clone, str, daysBetween, FREE_MAIL,
 } from './util.js';
 import { can, permissionsFor, ROLES } from './permissions.js';
 import { VERIFICATION, PIPELINES, COMPANY_FIELDS, CONTACT_FIELDS, SOURCE_TYPES, isProhibitedField, FIELD_LABELS } from './model.js';
@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS = {
   freshnessDays: 180,
   monthlyCreditCap: 300,
   perUserDailyCredits: 100,
-  approvalThresholdCredits: 25,
+  approvalThresholdCredits: 50,
   retentionMonthsUnsaved: 12,
   retentionMonthsRejected: 6,
   providerApproved: { hunter: false },
@@ -25,11 +25,17 @@ export const DEFAULT_SETTINGS = {
   crm: { provider: 'ghl', mode: 'simulated', locationId: '', dndMode: 'tag' },
   senderName: '',
   senderOrg: '',
+  senderAddress: '',
 };
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 const MAX_IMPORT_ROWS = 60000;
 const MAX_ITEM_ATTEMPTS = 3;
-const LEASE_MS = 60000;
+// A job lease and an item claim both outlast the slowest possible item (3 attempts x 20 s timeouts),
+// so a second worker cannot start an item while the first is still calling a provider or the CRM.
+const LEASE_MS = 10 * 60000;
+const ITEM_CLAIM_MS = 10 * 60000;
+const MAX_EXPORT_ROWS = 1000;
+const RECRUIT_NOTE_TERMS = /\b(young|younger|old|older|age|aged|retire soon|pregnan\w*|maternity|kids|children|married|single mom|husband|wife|accent|foreign|church|religio\w*|gay|disab\w*|health|sick|ethnic\w*|race)\b/i;
 
 export class Platform {
   constructor({ store, providers = {}, crm = {}, vault, clock = () => Date.now(), config = {}, ai = null }) {
@@ -40,8 +46,32 @@ export class Platform {
     this.clock = clock;
     this.config = { allowPaidProviders: false, allowLiveCrm: false, ...config };
     this.ai = ai;
+    this.locks = new Map();
+    this.salts = new Map();
   }
   now() { return nowIso(this.clock); }
+  // Serializes critical sections per key (credit reservations, audit appends) within this process.
+  // Run one web process per database (see docs/SETUP.md); the worker never reserves credits.
+  async #lock(key, fn) {
+    const prev = this.locks.get(key) || Promise.resolve();
+    let release;
+    const mine = new Promise((r) => { release = r; });
+    const chain = prev.then(() => mine);
+    this.locks.set(key, chain);
+    await prev;
+    try { return await fn(); } finally { release(); if (this.locks.get(key) === chain) this.locks.delete(key); }
+  }
+  // Per-organization salt for suppression/deletion fingerprints, so hashes can't be matched across orgs
+  // or reversed with a precomputed table of common emails.
+  async #salt(orgId) {
+    if (this.salts.has(orgId)) return this.salts.get(orgId);
+    let org = await this.store.get('orgs', orgId);
+    if (org && !org.salt) { org = await this.store.update('orgs', orgId, { salt: uid('salt_') }, { salt: null }) || await this.store.get('orgs', orgId); }
+    const salt = org?.salt || '';
+    this.salts.set(orgId, salt);
+    return salt;
+  }
+  async #hash(orgId, kind, value) { return suppressionHash(kind, value, await this.#salt(orgId)); }
 
   // ================= Access control =================
   async #access(ctx, workspaceId, perm) {
@@ -68,14 +98,18 @@ export class Platform {
   // ================= Audit (append-only, hash-chained) =================
   async audit(ctx, action, { workspaceId = null, targetType = null, targetId = null, details = {} } = {}) {
     const orgId = ctx?.user?.orgId || ctx?.orgId;
-    const last = await this.store.find('audit', { orgId }, { order: ['seq', 'desc'], limit: 1 });
-    const prevHash = last[0]?.hash || 'genesis';
-    const seq = (last[0]?.seq || 0) + 1;
-    const entry = { id: uid('au_'), orgId, seq, at: this.now(), actorId: ctx?.user?.id || 'system', actorName: ctx?.user?.name || 'System', action, workspaceId, targetType, targetId, details };
-    entry.hash = sha256(prevHash + JSON.stringify({ ...entry, prevHash }));
-    entry.prevHash = prevHash;
-    await this.store.insert('audit', entry);
-    return entry;
+    // Appends are serialized per org; the unique (orgId, seq) index catches another process racing us.
+    return this.#lock(`audit:${orgId}`, async () => {
+      for (let attempt = 0; ; attempt++) {
+        const last = await this.store.find('audit', { orgId }, { order: ['seq', 'desc'], limit: 1 });
+        const prevHash = last[0]?.hash || 'genesis';
+        const seq = (last[0]?.seq || 0) + 1;
+        const entry = { id: uid('au_'), orgId, seq, at: this.now(), actorId: ctx?.user?.id || 'system', actorName: ctx?.user?.name || 'System', action, workspaceId, targetType, targetId, details };
+        entry.hash = sha256(prevHash + JSON.stringify({ ...entry, prevHash }));
+        entry.prevHash = prevHash;
+        try { await this.store.insert('audit', entry); return entry; } catch (e) { if (e.code !== 'duplicate' || attempt > 5) throw e; }
+      }
+    });
   }
   async verifyAuditChain(ctx) {
     this.#ownerOnly(ctx);
@@ -172,9 +206,10 @@ export class Platform {
     return { ...clone(DEFAULT_SETTINGS), ...(s || {}), crm: { ...DEFAULT_SETTINGS.crm, ...(s?.crm || {}) }, providerApproved: { ...DEFAULT_SETTINGS.providerApproved, ...(s?.providerApproved || {}) }, exportFields: { ...DEFAULT_SETTINGS.exportFields, ...(s?.exportFields || {}) } };
   }
   async getSettings(ctx, workspaceId) {
-    const { ws } = await this.#access(ctx, workspaceId, 'workspace.read');
+    const { ws, role } = await this.#access(ctx, workspaceId, 'workspace.read');
     const s = await this.#settings(ws.id);
     const { id, workspaceId: _w, ...rest } = s;
+    if (role !== 'admin') rest.crm = { ...rest.crm, locationId: rest.crm.locationId ? 'set' : '' };
     return { ...rest, server: { allowPaidProviders: this.config.allowPaidProviders, allowLiveCrm: this.config.allowLiveCrm } };
   }
   async updateSettings(ctx, workspaceId, patch = {}) {
@@ -197,6 +232,7 @@ export class Platform {
         dndMode: ['tag', 'all', 'none'].includes(patch.crm?.dndMode) ? patch.crm.dndMode : cur.crm.dndMode,
       },
       senderName: patch.senderName !== undefined ? str(patch.senderName, 80) : cur.senderName,
+      senderAddress: patch.senderAddress !== undefined ? str(patch.senderAddress, 200) : cur.senderAddress,
       senderOrg: patch.senderOrg !== undefined ? str(patch.senderOrg, 80) : cur.senderOrg,
     };
     if (next.crm.mode === 'live' && !this.config.allowLiveCrm) throw invalid('Live CRM sync is disabled on this server (FI_ALLOW_LIVE_CRM is not true).');
@@ -323,22 +359,30 @@ export class Platform {
   async #suppressionScopes(ws) {
     return [ws.id, `org:${ws.orgId}`];
   }
+  // Checks every identifier and prefers a deletion record (tombstone) over an ordinary suppression,
+  // so a deleted person is never re-created just because a do-not-contact entry matched first.
   async #suppressionHit(ws, pairs) {
     const scopes = await this.#suppressionScopes(ws);
+    let first = null;
     for (const [kind, value] of pairs) {
-      const h = suppressionHash(kind, value);
+      const h = await this.#hash(ws.orgId, kind, value);
       if (!h) continue;
-      const hit = await this.store.findOne('suppressions', { scopeKey: scopes, hash: h });
-      if (hit) return { ...hit, matchedKind: kind };
+      for (const hit of await this.store.find('suppressions', { scopeKey: scopes, hash: h })) {
+        if (hit.type === 'tombstone') return { ...hit, matchedKind: kind };
+        first ||= { ...hit, matchedKind: kind };
+      }
     }
-    return null;
+    return first;
   }
-  #personPairs(contactFields, domain) {
+  // Identifiers for a person. `domains` may hold the company domain and the email domain; the
+  // name+domain fingerprint is produced for each so deletion records match either way.
+  #personPairs(contactFields, domains) {
     const f = (k) => contactFields?.[k]?.value ?? contactFields?.[k];
     const pairs = [['email', f('email')], ['phone', f('phone')], ['linkedin', String(f('linkedinUrl') || '').toLowerCase().replace(/\/$/, '')]];
     const nm = normName(f('fullName'));
-    if (nm && domain) pairs.push(['person', `${nm}|${domain}`]);
-    if (domain) pairs.push(['domain', domain]);
+    const ds = [...new Set([].concat(domains || [], normDomain(f('email')) || []).map(normDomain).filter((d) => d && !FREE_MAIL.has(d)))];
+    for (const d of ds) if (nm) pairs.push(['person', `${nm}|${d}`]);
+    for (const d of ds) pairs.push(['domain', d]);
     return pairs;
   }
   #companyKeys(c) {
@@ -369,10 +413,11 @@ export class Platform {
   }
 
   // Core upsert used by imports and enrichment. Returns outcome codes for reporting (nothing silent).
-  async #upsertCandidate(ctx, ws, idx, { company, contact }, prov, statusFor, { international } = {}) {
+  async #upsertCandidate(ctx, ws, idx, { company, contact }, prov, statusFor, { international, companyDomain } = {}) {
     const outcome = { company: null, contact: null };
     let companyDoc = null;
     let domain = '';
+    const isSyn = ['synthetic', 'mock_provider'].includes(prov.sourceType);
     if (company && (company.name || company.website)) {
       domain = normDomain(company.website);
       const keys = this.#companyKeys(company);
@@ -381,7 +426,22 @@ export class Platform {
         const t = await this.#suppressionHit(ws, [['domain', domain]]);
         if (t?.type === 'tombstone') { outcome.company = 'skipped_deleted'; return outcome; }
       }
-      const existingId = keys.map((k) => idx.cIdx.get(k)).find(Boolean);
+      // Match on domain or CRD first. A name+state match is only accepted when the two records don't
+      // have different known websites or CRD numbers; otherwise they are different firms that happen to
+      // share a name, and are kept apart (they then show up under Duplicates for a person to decide).
+      let existingId = null;
+      for (const k of keys) {
+        const id = idx.cIdx.get(k);
+        if (!id) continue;
+        if (k.startsWith('n:')) {
+          const ex = await this.store.get('companies', id);
+          const exCrd = ex?.fields?.crd?.value ? String(ex.fields.crd.value).replace(/\D/g, '') : '';
+          const inCrd = company.crd ? String(company.crd).replace(/\D/g, '') : '';
+          if ((ex?.domain && domain && ex.domain !== domain) || (exCrd && inCrd && exCrd !== inCrd)) continue;
+        }
+        existingId = id;
+        break;
+      }
       const history = [];
       if (existingId) {
         companyDoc = await this.store.get('companies', existingId);
@@ -389,19 +449,21 @@ export class Platform {
         this.#mergeFields(companyDoc, stripUndef({ ...company, crd: company.crd }), prov, statusFor, history);
         companyDoc.altKeys = [...new Set([...(companyDoc.altKeys || []), ...keys])].filter((k) => k !== companyDoc.dedupeKey);
         companyDoc.sources = addSource(companyDoc.sources, prov);
-        if (domain && !companyDoc.domain) companyDoc.domain = domain;
+        companyDoc.domain = normDomain(companyDoc.fields.website?.value) || companyDoc.domain || domain || null;
         companyDoc.updatedAt = this.now();
-        if (prov.sourceType === 'synthetic') companyDoc.synthetic = true;
+        if (isSyn) companyDoc.synthetic = true;
         await this.store.replace('companies', companyDoc.id, companyDoc);
         outcome.company = JSON.stringify(companyDoc.fields) === before ? 'unchanged' : 'updated';
       } else {
-        companyDoc = { id: uid('co_'), workspaceId: ws.id, dedupeKey: keys[0], altKeys: keys.slice(1), domain: domain || null, fields: {}, sources: addSource([], prov), createdAt: this.now(), updatedAt: this.now(), international: !!international, synthetic: prov.sourceType === 'synthetic' };
+        const primary = keys.find((k) => !idx.cIdx.has(k)) || null;
+        companyDoc = { id: uid('co_'), workspaceId: ws.id, dedupeKey: primary, altKeys: keys.filter((k) => k !== primary), domain: domain || null, fields: {}, sources: addSource([], prov), createdAt: this.now(), updatedAt: this.now(), international: !!international, synthetic: isSyn };
         this.#mergeFields(companyDoc, stripUndef(company), prov, statusFor, history);
         if (!companyDoc.dedupeKey) { outcome.company = 'rejected'; return outcome; }
         try { await this.store.insert('companies', companyDoc); } catch (e) { if (e.code !== 'duplicate') throw e; outcome.company = 'duplicate'; return outcome; }
         outcome.company = 'created';
       }
-      for (const k of [companyDoc.dedupeKey, ...(companyDoc.altKeys || [])]) idx.cIdx.set(k, companyDoc.id);
+      for (const k of [companyDoc.dedupeKey, ...(companyDoc.altKeys || [])]) if (!idx.cIdx.has(k) || k.startsWith('d:') || k.startsWith('crd:')) idx.cIdx.set(k, companyDoc.id);
+      domain = companyDoc.domain || domain;
       if (domain) {
         const s = await this.#suppressionHit(ws, [['domain', domain]]);
         if (s && !companyDoc.suppressed) await this.store.update('companies', companyDoc.id, { suppressed: { reason: s.reason, at: this.now(), scope: s.scopeKey.startsWith('org:') ? 'org' : 'workspace' } });
@@ -409,11 +471,14 @@ export class Platform {
       await this.#history(ctx, ws.id, 'company', companyDoc.id, history);
     }
     if (contact && (contact.fullName || contact.email)) {
-      domain ||= normDomain(contact.email);
-      const pairs = this.#personPairs(contact, domain);
-      const hit = await this.#suppressionHit(ws, pairs.filter(([k]) => k !== 'domain'));
+      const cDomain = normDomain(companyDomain) || domain;
+      const eDomain = normDomain(contact.email);
+      const domains = [cDomain, eDomain].filter(Boolean);
+      // Check deletion records against the company domain AND the email domain.
+      const hit = await this.#suppressionHit(ws, this.#personPairs(contact, domains).filter(([k]) => k !== 'domain'));
       if (hit?.type === 'tombstone') { outcome.contact = 'skipped_deleted'; return outcome; }
-      const keys = this.#contactKeys(contact, companyDoc?.id, domain);
+      const keyDomain = cDomain || (eDomain && !FREE_MAIL.has(eDomain) ? eDomain : '');
+      const keys = this.#contactKeys(contact, companyDoc?.id, keyDomain);
       if (!keys.length) { outcome.contact = 'rejected'; return outcome; }
       const existingId = keys.map((k) => idx.pIdx.get(k)).find(Boolean);
       const history = [];
@@ -425,17 +490,18 @@ export class Platform {
         doc.altKeys = [...new Set([...(doc.altKeys || []), ...keys])].filter((k) => k !== doc.dedupeKey);
         doc.sources = addSource(doc.sources, prov);
         if (!doc.companyId && companyDoc) doc.companyId = companyDoc.id;
+        if (isSyn) doc.synthetic = true;
         doc.updatedAt = this.now();
         await this.store.replace('contacts', doc.id, doc);
         outcome.contact = JSON.stringify(doc.fields) === before ? 'unchanged' : 'updated';
       } else {
-        doc = { id: uid('ct_'), workspaceId: ws.id, companyId: companyDoc?.id || null, dedupeKey: keys[0], altKeys: keys.slice(1), fields: {}, sources: addSource([], prov), createdAt: this.now(), updatedAt: this.now(), synthetic: ['synthetic', 'mock_provider'].includes(prov.sourceType) };
+        doc = { id: uid('ct_'), workspaceId: ws.id, companyId: companyDoc?.id || null, dedupeKey: keys[0], altKeys: keys.slice(1), fields: {}, sources: addSource([], prov), createdAt: this.now(), updatedAt: this.now(), synthetic: isSyn };
         this.#mergeFields(doc, stripUndef(contact), prov, statusFor, history);
         try { await this.store.insert('contacts', doc); } catch (e) { if (e.code !== 'duplicate') throw e; outcome.contact = 'duplicate'; return outcome; }
         outcome.contact = 'created';
       }
       for (const k of [doc.dedupeKey, ...(doc.altKeys || [])]) idx.pIdx.set(k, doc.id);
-      const sup = await this.#suppressionHit(ws, this.#personPairs(doc.fields, domain));
+      const sup = await this.#suppressionHit(ws, this.#personPairs(doc.fields, domains));
       if (sup && !doc.suppressed) {
         await this.store.update('contacts', doc.id, { suppressed: { reason: sup.reason, at: this.now(), kind: sup.matchedKind } });
         outcome.contactSuppressed = true;
@@ -460,6 +526,8 @@ export class Platform {
     if (typeof text !== 'string' || !text.length) throw invalid('The file is empty.');
     if (text.length > MAX_IMPORT_BYTES) throw invalid('File too large (25 MB max). Split it and import in parts.');
     if (kind === 'csv_user' && !isSyn && attestation !== true) throw invalid('Confirm that your organization is permitted to use these records for business prospecting.');
+    // SEC facts are labelled Source-confirmed, so the uploader must confirm the file came unmodified from sec.gov.
+    if (kind === 'sec_adv' && !isSyn && attestation !== true) throw invalid('Confirm this is the unmodified adviser file downloaded from sec.gov (only re-saved as CSV).');
     const { headers, records } = parseCsv(text);
     if (records.length > MAX_IMPORT_ROWS) throw invalid(`Too many rows (${records.length}). The limit is ${MAX_IMPORT_ROWS} per file.`);
     const parsed = kind === 'sec_adv' ? parseSecAdvRows(headers, records, { fileDate }) : parseUserCsv(headers, records, { overrideMapping });
@@ -469,7 +537,7 @@ export class Platform {
     const dataset = {
       id: uid('ds_'), workspaceId: ws.id, kind, sourceType, synthetic: isSyn, label: isSyn ? `${src.label} (${kind === 'sec_adv' ? 'SEC file format' : 'CSV'})` : src.label,
       filename: str(filename, 200) || 'upload.csv', fileDate: str(fileDate, 20) || null, importedAt: this.now(), importedBy: ctx.user.id, license: src.license,
-      attestation: kind === 'csv_user' && !isSyn ? { by: ctx.user.id, at: this.now(), text: 'User confirmed permitted business-prospecting use.' } : null,
+      attestation: !isSyn ? { by: ctx.user.id, at: this.now(), text: kind === 'sec_adv' ? 'User confirmed the file is the unmodified SEC download.' : 'User confirmed permitted business-prospecting use.' } : null,
       mapping: parsed.mapping, unmapped: parsed.unmapped, rows: records.length,
     };
     await this.store.insert('datasets', dataset);
@@ -501,11 +569,14 @@ export class Platform {
   // ================= Presentation (provenance, freshness, masking) =================
   #fieldView(f, settings) {
     if (!f) return null;
-    let status = f.status;
-    const at = f.checks?.length ? f.checks[f.checks.length - 1].at : f.retrievedAt;
+    // Provenance status and deliverability checks are stored separately; the newer of the two is shown.
+    const lastCheck = f.checks?.length ? f.checks[f.checks.length - 1] : null;
+    const checkWins = lastCheck && (!f.retrievedAt || lastCheck.at >= f.retrievedAt);
+    let status = checkWins ? lastCheck.status : f.status;
+    const at = checkWins ? lastCheck.at : f.retrievedAt;
     const stale = at && daysBetween(at, this.now()) > settings.freshnessDays && ['provider_supplied', 'source_confirmed', 'deliverable', 'catch_all'].includes(status);
     if (stale) status = 'stale';
-    return { value: f.value, source: f.sourceLabel, sourceType: f.sourceType, sourceUrl: f.sourceUrl, retrievedAt: f.retrievedAt, checkedAt: f.checks?.length ? f.checks[f.checks.length - 1].at : null, status, statusLabel: VERIFICATION[status]?.label, underlyingStatus: stale ? f.status : undefined, corrected: !!f.locked, note: f.note, checks: f.checks };
+    return { value: f.value, source: f.sourceLabel, sourceType: f.sourceType, sourceUrl: f.sourceUrl, retrievedAt: f.retrievedAt, checkedAt: lastCheck?.at || null, status, statusLabel: VERIFICATION[status]?.label, provenanceStatus: f.status, underlyingStatus: stale ? (checkWins ? lastCheck.status : f.status) : undefined, corrected: !!f.locked, note: f.note, checks: f.checks };
   }
   #restrictions(entity) {
     const types = [...new Set(Object.values(entity?.fields || {}).map((f) => f.sourceType))];
@@ -626,6 +697,20 @@ export class Platform {
     const history = (await this.store.find('field_history', { workspaceId: ws.id, entityId: c.id })).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 50);
     return { company: this.#presentCompany(c, settings), contacts: contacts.map((p) => this.#presentContact(p, settings, role)), research, history };
   }
+  async getContact(ctx, workspaceId, id) {
+    const { ws, role } = await this.#access(ctx, workspaceId, 'workspace.read');
+    const settings = await this.#settings(ws.id);
+    const c = await this.#record('contacts', id, ws.id, 'Contact');
+    const co = c.companyId ? await this.store.get('companies', c.companyId) : null;
+    const pc = this.#presentContact(c, settings, role);
+    pc.company = co ? { id: co.id, name: co.fields?.name?.value || co.domain, domain: co.domain, suppressed: co.suppressed || null } : null;
+    if (co?.suppressed && !pc.suppressed) pc.suppressed = { reason: 'Company domain suppressed', at: co.suppressed.at };
+    const pr = (await this.store.find('prospects', { workspaceId: ws.id })).find((x) => x.contactId === c.id);
+    pc.prospect = pr ? { id: pr.id } : null;
+    const history = (await this.store.find('field_history', { workspaceId: ws.id, entityId: c.id })).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 50);
+    if (!can(role, 'contact.reveal')) for (const h of history) if (/email|phone|linkedin/i.test(h.field)) { h.old = h.old ? '•••' : h.old; h.new = h.new ? '•••' : h.new; }
+    return { contact: pc, history };
+  }
   async saveSearch(ctx, workspaceId, { name, kind, params }) {
     const { ws } = await this.#access(ctx, workspaceId, 'search.save');
     if (!['companies', 'contacts'].includes(kind)) throw invalid('Unknown search type.');
@@ -682,7 +767,7 @@ export class Platform {
     return this.#estimate(ctx, ws, { provider, action, ids });
   }
   async #estimate(ctx, ws, { provider, action, ids }) {
-    const p = this.providers[provider];
+    const p = typeof provider === 'string' && Object.hasOwn(this.providers, provider) ? this.providers[provider] : null;
     if (!p) throw invalid('Unknown provider.');
     if (!['domain_search', 'email_verify'].includes(action)) throw invalid('Unknown enrichment action.');
     const price = p.pricing[action];
@@ -723,11 +808,18 @@ export class Platform {
       provider, providerLabel: p.label, simulated: p.simulated, action, unitCredits: price.credits, unitCents: price.cents, priceNote: price.note,
       items, skipped, credits, cents, estimatedCost: p.simulated ? 'Simulated — no charge' : `≈ $${(cents / 100).toFixed(2)} (upper bound; providers usually charge only on results)`,
       usage: { ...u, cap: settings.monthlyCreditCap, perUserDaily: settings.perUserDailyCredits },
-      requiresApproval: credits > settings.approvalThresholdCredits, approvalThreshold: settings.approvalThresholdCredits,
+      // Approval is needed when this request, or your total for today including it, passes the threshold,
+      // so a large run can't be split into small ones to avoid review.
+      requiresApproval: credits > 0 && (credits > settings.approvalThresholdCredits || u.userToday + credits > settings.approvalThresholdCredits), approvalThreshold: settings.approvalThresholdCredits,
       providerStatus: pstatus, blockers, canRun: !blockers.length,
     };
   }
-  async requestEnrichment(ctx, workspaceId, { provider = 'mock', action, ids = [], confirmCredits, idempotencyKey }) {
+  async requestEnrichment(ctx, workspaceId, args = {}) {
+    const { ws } = await this.#access(ctx, workspaceId, 'enrich.request');
+    // Cap check and reservation happen together, one request at a time per workspace.
+    return this.#lock(`credits:${ws.id}`, () => this.#requestEnrichment(ctx, workspaceId, args));
+  }
+  async #requestEnrichment(ctx, workspaceId, { provider = 'mock', action, ids = [], confirmCredits, idempotencyKey }) {
     const { ws, role } = await this.#access(ctx, workspaceId, 'enrich.request');
     const key = `${ws.id}:${str(idempotencyKey, 80)}`;
     if (!idempotencyKey) throw invalid('idempotencyKey is required.');
@@ -750,8 +842,11 @@ export class Platform {
     await this.audit(ctx, 'enrichment.requested', { workspaceId: ws.id, targetType: 'job', targetId: job.id, details: { provider, action, items: job.items.length, credits: est.credits, status: job.status } });
     return { job: publicJob(job), duplicate: false };
   }
-  async approveJob(ctx, workspaceId, jobId, { decision = 'approve' } = {}) {
+  async approveJob(ctx, workspaceId, jobId, opts = {}) {
     const { ws } = await this.#access(ctx, workspaceId, 'enrich.approve_over_threshold');
+    return this.#lock(`credits:${ws.id}`, () => this.#approveJob(ctx, ws, jobId, opts));
+  }
+  async #approveJob(ctx, ws, jobId, { decision = 'approve' } = {}) {
     const job = await this.#record('jobs', jobId, ws.id, 'Job');
     if (job.status !== 'awaiting_approval') throw conflict('This job is not awaiting approval.');
     if (decision === 'approve') {
@@ -841,7 +936,13 @@ export class Platform {
         rec = { id: uid('ji_'), jobId: job.id, itemKey, name: item.name, status: 'pending', attempts: 0 };
         try { await this.store.insert('job_items', rec); } catch (e) { if (e.code !== 'duplicate') throw e; rec = await this.store.findOne('job_items', { jobId: job.id, itemKey }); }
       }
-      await this.store.update('jobs', job.id, { leaseUntil: new Date(this.clock() + LEASE_MS).toISOString() });
+      // Claim the item (compare-and-set). If another worker holds a fresh claim it is mid-call: stop here
+      // rather than calling the provider or CRM a second time.
+      const fresh2 = rec.status === 'in_progress' && rec.claimedAt && this.clock() - Date.parse(rec.claimedAt) < ITEM_CLAIM_MS;
+      if (fresh2 && rec.owner !== workerId) return;
+      const claimed = await this.store.update('job_items', rec.id, { status: 'in_progress', owner: workerId, claimedAt: this.now() }, { status: rec.status, owner: rec.owner ?? null });
+      if (!claimed) return;
+      await this.store.update('jobs', job.id, { leaseUntil: new Date(this.clock() + LEASE_MS).toISOString() }, { leaseOwner: workerId });
       const attempt = (rec.attempts || 0) + 1;
       try {
         const result = job.type === 'crm_sync' ? await this.#crmItem(sysCtx, ws, job, item, attempt) : await this.#enrichItem(sysCtx, ws, job, item, attempt);
@@ -872,7 +973,8 @@ export class Platform {
       return;
     }
     const status = cur.cancelRequested ? 'cancelled' : failed && done ? 'partially_failed' : failed ? 'failed' : 'succeeded';
-    await this.store.update('jobs', job.id, { status, leaseOwner: null, leaseUntil: null, finishedAt: this.now(), progress: { done, failed, total: job.items.length }, chargedCredits: round2(charged) }, { leaseOwner: workerId });
+    const fin = await this.store.update('jobs', job.id, { status, leaseOwner: null, leaseUntil: null, finishedAt: this.now(), progress: { done, failed, total: job.items.length }, chargedCredits: round2(charged) }, { leaseOwner: workerId });
+    if (!fin) return; // lease lost: the worker that holds it now finishes the job
     if (job.type === 'enrich') await this.#releaseReservation(job);
     if (job.type === 'crm_sync') await this.store.update('crm_batches', job.batchId, { status: status === 'succeeded' ? 'completed' : status, finishedAt: this.now() });
     await this.audit(sysCtx, `job.${status}`, { workspaceId: ws.id, targetType: 'job', targetId: job.id, details: { done, failed, charged: round2(charged) } });
@@ -899,7 +1001,7 @@ export class Platform {
           fullName: person.fullName, firstName: person.firstName, lastName: person.lastName, title: person.title, seniority: person.seniority,
           email: person.email, linkedinUrl: person.linkedinUrl,
         };
-        const o = await this.#upsertCandidate(ctx, ws, idx, { company: null, contact: { ...contact } }, { ...prov, sourceUrl: person.sources?.[0]?.uri || null }, 'provider_supplied');
+        const o = await this.#upsertCandidate(ctx, ws, idx, { company: null, contact: { ...contact } }, { ...prov, sourceUrl: person.sources?.[0]?.uri || null }, 'provider_supplied', { companyDomain: c.domain });
         if (o.contactId) {
           const ct = await this.store.get('contacts', o.contactId);
           if (!ct.companyId) await this.store.update('contacts', ct.id, { companyId: c.id });
@@ -925,7 +1027,6 @@ export class Platform {
     const res = await p.verifyEmail({ email }, { apiKey, attempt });
     const check = { status: res.status, raw: res.raw, score: res.score, provider: job.provider, simulated: p.simulated, at: this.now() };
     ct.fields.email.checks = [...(ct.fields.email.checks || []), check].slice(-10);
-    ct.fields.email.status = res.status;
     await this.store.update('contacts', ct.id, { fields: ct.fields, updatedAt: this.now() });
     await this.#history(ctx, ws.id, 'contact', ct.id, [{ field: 'email.verification', old: null, new: res.status, source: p.label }]);
     return { charge: res.chargeable ? { credits: price.credits, cents: price.cents } : null, summary: `${VERIFICATION[res.status]?.label || res.status}${p.simulated ? ' (simulated)' : ''}` };
@@ -1100,11 +1201,25 @@ export class Platform {
     await this.store.replace(coll, e.id, e);
     await this.#history(ctx, ws.id, entityType, e.id, [{ field, old, new: v, source: 'user correction', note: str(note, 300) }]);
     await this.audit(ctx, 'record.corrected', { workspaceId: ws.id, targetType: entityType, targetId: e.id, details: { field } });
-    if (entityType === 'contact' && (field === 'email' || field === 'phone') && v) {
-      const sup = await this.#suppressionHit(ws, [[field, v]]);
-      if (sup) await this.store.update(coll, e.id, { suppressed: { reason: sup.reason, at: this.now(), kind: field } });
-    }
+    // Any change to an identifier (email, phone, LinkedIn, name, website) re-checks suppression and
+    // deletion records, in both directions.
+    await this.#refreshSuppression(ws, entityType, e.id);
     return { ok: true };
+  }
+  async #refreshSuppression(ws, type, id) {
+    const label = (hit) => (hit ? { reason: hit.type === 'tombstone' ? 'Matches a deletion record' : hit.reason, at: this.now(), kind: hit.matchedKind, scope: hit.scopeKey.startsWith('org:') ? 'org' : 'workspace' } : null);
+    if (type === 'company') {
+      const c = await this.store.get('companies', id);
+      const hit = c?.domain ? await this.#suppressionHit(ws, [['domain', c.domain]]) : null;
+      await this.store.update('companies', id, { suppressed: label(hit) });
+      for (const ct of await this.store.find('contacts', { workspaceId: ws.id, companyId: id })) await this.#refreshSuppression(ws, 'contact', ct.id);
+      return;
+    }
+    const ct = await this.store.get('contacts', id);
+    if (!ct) return;
+    const co = ct.companyId ? await this.store.get('companies', ct.companyId) : null;
+    const hit = await this.#suppressionHit(ws, this.#personPairs(ct.fields, co?.domain));
+    await this.store.update('contacts', id, { suppressed: label(hit) });
   }
   async #duplicatesFor(wsId, contact) {
     const all = await this.store.find('contacts', { workspaceId: wsId });
@@ -1179,7 +1294,8 @@ export class Platform {
     const p = await this.#record('prospects', prospectId, ws.id, 'Prospect');
     const b = str(body, 5000);
     if (!b) throw invalid('Note is empty.');
-    const n = { id: uid('nt_'), workspaceId: ws.id, prospectId: p.id, kind: 'user_note', body: b, authorId: ctx.user.id, authorName: ctx.user.name, at: this.now() };
+    const warnings = p.track === 'recruit' && RECRUIT_NOTE_TERMS.test(b) ? ['This note mentions a personal characteristic (such as age, family, health or background). Recruitment decisions must rest on professional experience only; consider rewording.'] : [];
+    const n = { id: uid('nt_'), workspaceId: ws.id, prospectId: p.id, kind: 'user_note', body: b, authorId: ctx.user.id, authorName: ctx.user.name, at: this.now(), warnings };
     await this.store.insert('notes', n);
     await this.store.update('prospects', p.id, { lastActivityAt: this.now() });
     await this.#activity(ctx, ws.id, p.id, 'note', 'Added a note');
@@ -1280,8 +1396,9 @@ export class Platform {
     const contact = p.contactId ? await this.store.get('contacts', p.contactId) : null;
     if (!contact) throw invalid('Drafts need a named contact. Add or find a decision-maker first.');
     const company = p.companyId ? await this.store.get('companies', p.companyId) : null;
+    if (company?.international) throw new AppError(422, 'jurisdiction', 'This firm is outside the US. GDPR/UK rules may apply, so drafting is blocked until your counsel approves a lawful-basis assessment and notice.');
     const settings = await this.#settings(ws.id);
-    const d = buildIntroDraft({ track: p.track, company, contact, senderName: settings.senderName || ctx.user.name, senderOrg: settings.senderOrg || (await this.store.get('orgs', ws.orgId))?.name });
+    const d = buildIntroDraft({ senderAddress: settings.senderAddress, track: p.track, company, contact, senderName: settings.senderName || ctx.user.name, senderOrg: settings.senderOrg || (await this.store.get('orgs', ws.orgId))?.name });
     const doc = { id: uid('dr_'), workspaceId: ws.id, prospectId: p.id, kind: 'ai_suggestion', method: d.method, subject: d.subject, body: d.body, citations: d.citations, check: d.check, sendable: false, createdBy: ctx.user.id, createdAt: this.now(), label: 'Draft only. This version cannot send email, call, or enroll anyone in a sequence.' };
     await this.store.insert('drafts', doc);
     await this.#activity(ctx, ws.id, p.id, 'draft', 'Generated an introduction draft (not sent)');
@@ -1317,7 +1434,9 @@ export class Platform {
       if (emailStatus === 'invalid') { allowedFields.delete('email'); warnings.push('Email marked invalid and left blank'); }
       if (!contact?.fields?.email && !contact?.fields?.phone && !contact?.fields?.fullName) warnings.push('No contact person; company-only row');
       const provenance = [...new Set([...(contact?.sources || []), ...(company?.sources || [])].map((s) => s.sourceLabel))].join('; ');
-      rows.push({ prospect: p, company, contact, approvedByName: p.approvedByName, provenance, allowedFields: new Set([...allowedFields]), warnings, synthetic: !!(p.synthetic || contact?.synthetic || company?.synthetic), crmAllowed: r.crm && rc.crm });
+      // Synthetic or simulated records never reach a live CRM, even if every field was later corrected.
+      const synthetic = !!(p.synthetic || contact?.synthetic || company?.synthetic || [...(contact?.sources || []), ...(company?.sources || [])].some((s) => ['synthetic', 'mock_provider'].includes(s.sourceType)));
+      rows.push({ prospect: p, company, contact, approvedByName: p.approvedByName, provenance, allowedFields: new Set([...allowedFields]), warnings, synthetic, crmAllowed: r.crm && rc.crm && !synthetic });
     }
     return { rows, excluded };
   }
@@ -1334,6 +1453,7 @@ export class Platform {
     const ids = listId ? (await this.#record('lists', listId, ws.id, 'List')).prospectIds : prospectIds;
     const { rows, excluded } = await this.#exportRows(ws, ids, settings);
     if (!rows.length) throw new AppError(422, 'nothing_to_export', 'No approved, unsuppressed records to export.', { excluded });
+    if (rows.length > MAX_EXPORT_ROWS) throw new AppError(422, 'too_many_rows', `Exports are limited to ${MAX_EXPORT_ROWS} records. Split this into smaller lists.`);
     const autoApprove = can(role, 'export.approve');
     const ex = { id: uid('ex_'), workspaceId: ws.id, format: 'ghl_csv', prospectIds: rows.map((r) => r.prospect.id), excludedCount: excluded.length, purpose: str(purpose, 200), status: autoApprove ? 'approved' : 'pending_approval', requestedBy: ctx.user.id, requestedByName: ctx.user.name, approvedBy: autoApprove ? ctx.user.id : null, createdAt: this.now(), downloads: 0 };
     await this.store.insert('exports', ex);
@@ -1425,6 +1545,7 @@ export class Platform {
     if (!rows.length) return { status: 'skipped', summary: `Skipped: ${excluded[0]?.reason || 'no longer eligible'}` };
     const r = rows[0];
     const live = job.mode === 'live';
+    if (r.prospect.crm?.batchId === job.batchId) return { status: 'done', summary: 'Already pushed in this batch' };
     if (live) {
       if (!this.config.allowLiveCrm || settings.crm.mode !== 'live' || settings.crm.locationId !== job.locationId) throw new ProviderError('blocked', 'Live CRM sync disabled or settings changed after approval.');
       if (!r.crmAllowed) return { status: 'skipped', summary: 'Skipped: synthetic data never goes to a live CRM' };
@@ -1446,17 +1567,17 @@ export class Platform {
         await this.#addSuppressionInternal(ws, { kind: 'email', value: contact.email, reason: 'Do-not-disturb set in GoHighLevel', scope: 'workspace', createdBy: 'system' });
       }
     } else {
-      res = await this.crm.simulated.pushContact({ contact });
+      res = await this.crm.simulated.pushContact({ workspaceId: ws.id, contact });
     }
     const stageUpd = live && res.action !== 'skipped_remote_dnd' ? { stage: 'in_crm' } : {};
-    await this.store.update('prospects', r.prospect.id, { crm: { provider: 'ghl', mode: job.mode, remoteId: res.remoteId, action: res.action, at: this.now() }, ...stageUpd, lastActivityAt: this.now() });
+    await this.store.update('prospects', r.prospect.id, { crm: { provider: 'ghl', mode: job.mode, remoteId: res.remoteId, action: res.action, at: this.now(), batchId: job.batchId }, ...stageUpd, lastActivityAt: this.now() });
     await this.#activity(ctx, ws.id, r.prospect.id, 'crm', `${live ? '' : 'SIMULATED: '}GoHighLevel ${res.action.replace(/_/g, ' ')}`);
     return { status: res.action === 'skipped_remote_dnd' ? 'skipped' : 'done', summary: `${live ? '' : 'Simulated '}${res.action.replace(/_/g, ' ')}` };
   }
 
   // ================= Suppression & privacy =================
   async #addSuppressionInternal(ws, { kind, value, reason, scope, createdBy, type = 'suppression', note }) {
-    const h = suppressionHash(kind, value);
+    const h = await this.#hash(ws.orgId, kind, value);
     if (!h) throw invalid(`Not a valid ${kind}.`);
     const scopeKey = scope === 'org' ? `org:${ws.orgId}` : ws.id;
     const existing = await this.store.findOne('suppressions', { scopeKey, hash: h });
@@ -1474,8 +1595,10 @@ export class Platform {
       }
       for (const ct of await this.store.find('contacts', { workspaceId: wid })) {
         const co = ct.companyId ? await this.store.get('companies', ct.companyId) : null;
-        const pairs = this.#personPairs(ct.fields, co?.domain || normDomain(ct.fields?.email?.value));
-        if (pairs.some(([k, v]) => k === kind && suppressionHash(k, v) === h)) await this.store.update('contacts', ct.id, { suppressed: { reason: doc.reason, at: this.now(), kind, scope } });
+        const pairs = this.#personPairs(ct.fields, co?.domain);
+        let match = false;
+        for (const [k, v] of pairs) if (k === kind && (await this.#hash(ws.orgId, k, v)) === h) match = true;
+        if (match) await this.store.update('contacts', ct.id, { suppressed: { reason: doc.reason, at: this.now(), kind, scope } });
       }
     }
     return doc;
@@ -1515,20 +1638,25 @@ export class Platform {
     const e = normEmail(email);
     if (!e && !(name && domain)) throw invalid('Provide the person’s email, or their name and company domain.');
     const rec = receivedAt ? new Date(receivedAt) : new Date(this.clock());
-    const req = { id: uid('pq_'), workspaceId: ws.id, type, subject: { emailHint: e ? hint('email', e) : null, emailHash: e ? suppressionHash('email', e) : null, nameHash: name ? sha256(normName(name)) : null, domain: normDomain(domain) || (e ? e.split('@')[1] : null) }, details: str(details, 1000), status: 'open', receivedAt: rec.toISOString(), dueAt: new Date(rec.getTime() + 45 * 86400000).toISOString(), createdBy: ctx.user.id, createdAt: this.now() };
-    // Keep the raw identifiers only in memory for matching now; store hashes.
-    req.matches = await this.#matchSubject(ws.id, { email: e, name, domain: req.subject.domain });
+    if (Number.isNaN(rec.getTime())) throw invalid('Invalid received date.');
+    // Only salted fingerprints and a masked hint are stored, never the raw identifiers.
+    const subject = {
+      emailHint: e ? hint('email', e) : null, emailHash: e ? await this.#hash(ws.orgId, 'email', e) : null,
+      nameHash: name ? await this.#hash(ws.orgId, 'name', normName(name)) : null, domain: normDomain(domain) || (e ? e.split('@')[1] : null),
+    };
+    const req = { id: uid('pq_'), workspaceId: ws.id, type, subject, details: str(details, 1000), status: 'open', receivedAt: rec.toISOString(), dueAt: new Date(rec.getTime() + 45 * 86400000).toISOString(), createdBy: ctx.user.id, createdAt: this.now() };
+    req.matches = await this.#matchSubject(ws, subject);
     await this.store.insert('privacy_requests', req);
     await this.audit(ctx, 'privacy.request_logged', { workspaceId: ws.id, targetType: 'privacy_request', targetId: req.id, details: { type, matches: req.matches.length } });
     return req;
   }
-  async #matchSubject(wsId, { email, name, domain }) {
+  async #matchSubject(ws, subject) {
     const out = [];
-    for (const c of await this.store.find('contacts', { workspaceId: wsId })) {
+    for (const c of await this.store.find('contacts', { workspaceId: ws.id })) {
       const ce = normEmail(c.fields?.email?.value);
       const co = c.companyId ? await this.store.get('companies', c.companyId) : null;
-      const byEmail = email && ce === email;
-      const byName = name && normName(c.fields?.fullName?.value) === normName(name) && domain && (co?.domain === domain || ce.endsWith('@' + domain));
+      const byEmail = subject.emailHash && ce && (await this.#hash(ws.orgId, 'email', ce)) === subject.emailHash;
+      const byName = subject.nameHash && subject.domain && (co?.domain === subject.domain || ce.endsWith('@' + subject.domain)) && (await this.#hash(ws.orgId, 'name', normName(c.fields?.fullName?.value))) === subject.nameHash;
       if (byEmail || byName) out.push({ contactId: c.id, label: c.fields?.fullName?.value || '(no name)' });
     }
     return out;
@@ -1537,51 +1665,74 @@ export class Platform {
     const { ws } = await this.#access(ctx, workspaceId, 'privacy.manage');
     return (await this.store.find('privacy_requests', { workspaceId: ws.id })).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   }
-  // Executes a request. Deletion removes the person's records everywhere in this workspace and leaves a
-  // hashed deletion record so later imports or enrichment cannot silently reintroduce them.
+  // Removes a contact and every copy of their name/identifiers held elsewhere in the workspace.
+  async #purgeContact(ws, c) {
+    const name = c.fields?.fullName?.value;
+    const prospects = (await this.store.find('prospects', { workspaceId: ws.id })).filter((p) => p.contactId === c.id);
+    const ids = new Set([c.id, ...prospects.map((p) => p.id)]);
+    for (const p of prospects) await this.#purgeProspect(ws.id, p.id);
+    for (const h of await this.store.find('field_history', { workspaceId: ws.id, entityId: c.id })) await this.store.delete('field_history', h.id);
+    const scrubItems = (items = []) => items.map((i) => (ids.has(i.id) ? { ...i, name: 'Deleted person' } : i));
+    for (const j of await this.store.find('jobs', { workspaceId: ws.id })) {
+      if (!(j.items || []).some((i) => ids.has(i.id))) continue;
+      await this.store.update('jobs', j.id, { items: scrubItems(j.items) });
+      for (const ji of await this.store.find('job_items', { jobId: j.id })) if (ids.has(ji.itemKey)) await this.store.update('job_items', ji.id, { name: 'Deleted person', summary: ji.summary ? 'Record deleted' : ji.summary });
+    }
+    for (const b of await this.store.find('crm_batches', { workspaceId: ws.id })) {
+      if (![...(b.items || []), ...(b.excluded || [])].some((i) => ids.has(i.id))) continue;
+      await this.store.update('crm_batches', b.id, { items: scrubItems(b.items), dryRun: scrubItems(b.dryRun), excluded: scrubItems(b.excluded) });
+    }
+    if (name && c.companyId) for (const r of await this.store.find('research', { workspaceId: ws.id, companyId: c.companyId })) {
+      if (JSON.stringify(r).includes(name)) await this.store.delete('research', r.id); // regenerate on demand
+    }
+    for (const q of await this.store.find('privacy_requests', { workspaceId: ws.id })) {
+      if ((q.matches || []).some((m) => m.contactId === c.id)) await this.store.update('privacy_requests', q.id, { matches: q.matches.map((m) => (m.contactId === c.id ? { contactId: m.contactId, label: 'Deleted record' } : m)) });
+    }
+    await this.store.delete('contacts', c.id);
+  }
+  // Executes a request. Matches are recomputed at resolution, so records imported after the request was
+  // logged are covered. Deletion removes the person everywhere in this workspace and leaves salted
+  // deletion fingerprints so later imports or enrichment cannot silently reintroduce them.
   async resolvePrivacyRequest(ctx, workspaceId, id, { confirm, email } = {}) {
     const { ws } = await this.#access(ctx, workspaceId, 'privacy.manage');
     const req = await this.#record('privacy_requests', id, ws.id, 'Request');
     if (req.status !== 'open') throw conflict('Request already resolved.');
+    const e = normEmail(email);
+    if (e && req.subject.emailHash && (await this.#hash(ws.orgId, 'email', e)) !== req.subject.emailHash) throw invalid('That email does not match the one on this request.');
+    const current = await this.#matchSubject(ws, req.subject);
+    const matchIds = [...new Set([...current.map((m) => m.contactId), ...(req.matches || []).map((m) => m.contactId)])];
     const result = { deleted: 0, suppressed: 0 };
     if (req.type === 'deletion') {
       if (confirm !== 'DELETE') throw new AppError(422, 'confirmation_required', 'Type DELETE to permanently remove this person’s records.');
-      for (const m of req.matches) {
-        const c = await this.store.get('contacts', m.contactId);
+      if (!matchIds.length && req.subject.emailHash && !e) throw invalid('No matching records. Re-enter the person’s email to record a deletion block for future imports.');
+      for (const cid of matchIds) {
+        const c = await this.store.get('contacts', cid);
         if (!c || c.workspaceId !== ws.id) continue;
         const co = c.companyId ? await this.store.get('companies', c.companyId) : null;
-        for (const [kind, value] of this.#personPairs(c.fields, co?.domain || normDomain(c.fields?.email?.value))) {
+        for (const [kind, value] of this.#personPairs(c.fields, co?.domain)) {
           if (kind === 'domain' || !value) continue;
           await this.#addSuppressionInternal(ws, { kind, value, reason: 'Deletion request', scope: 'workspace', createdBy: ctx.user.id, type: 'tombstone' });
         }
-        for (const p of (await this.store.find('prospects', { workspaceId: ws.id })).filter((p) => p.contactId === c.id)) await this.#purgeProspect(ws.id, p.id);
-        for (const h of await this.store.find('field_history', { workspaceId: ws.id, entityId: c.id })) await this.store.delete('field_history', h.id);
-        await this.store.delete('contacts', c.id);
+        await this.#purgeContact(ws, c);
         result.deleted++;
       }
-      if (req.subject.emailHash && !req.matches.length) {
-        // No record yet, but block future imports of this address.
-        if (!email || suppressionHash('email', email) !== req.subject.emailHash) throw invalid('No matching records. Re-enter the person’s email to record a deletion block for future imports.');
-        await this.#addSuppressionInternal(ws, { kind: 'email', value: email, reason: 'Deletion request', scope: 'workspace', createdBy: ctx.user.id, type: 'tombstone' });
-      }
+      if (e) await this.#addSuppressionInternal(ws, { kind: 'email', value: e, reason: 'Deletion request', scope: 'workspace', createdBy: ctx.user.id, type: 'tombstone' });
     } else if (req.type === 'opt_out') {
-      for (const m of req.matches) {
-        const c = await this.store.get('contacts', m.contactId);
+      for (const cid of matchIds) {
+        const c = await this.store.get('contacts', cid);
         if (c?.fields?.email?.value) { await this.#addSuppressionInternal(ws, { kind: 'email', value: c.fields.email.value, reason: 'Opt-out request', scope: 'workspace', createdBy: ctx.user.id }); result.suppressed++; }
       }
-      if (!req.matches.length) {
-        if (!email || suppressionHash('email', email) !== req.subject.emailHash) throw invalid('Re-enter the person’s email to record the opt-out.');
-        await this.#addSuppressionInternal(ws, { kind: 'email', value: email, reason: 'Opt-out request', scope: 'workspace', createdBy: ctx.user.id });
+      if (!matchIds.length) {
+        if (!e) throw invalid('Re-enter the person’s email to record the opt-out.');
+        await this.#addSuppressionInternal(ws, { kind: 'email', value: e, reason: 'Opt-out request', scope: 'workspace', createdBy: ctx.user.id });
         result.suppressed++;
       }
     } else if (req.type === 'access') {
-      const settings = await this.#settings(ws.id);
       result.records = [];
-      for (const m of req.matches) {
-        const c = await this.store.get('contacts', m.contactId);
-        if (c) result.records.push({ fields: Object.fromEntries(Object.entries(c.fields).map(([k, f]) => [k, { value: f.value, source: f.sourceLabel, retrievedAt: f.retrievedAt }])), sources: c.sources?.map((s) => s.sourceLabel) });
+      for (const cid of matchIds) {
+        const c = await this.store.get('contacts', cid);
+        if (c) result.records.push({ fields: Object.fromEntries(Object.entries(c.fields).map(([k, f]) => [k, { value: f.value, source: f.sourceLabel, retrievedAt: f.retrievedAt }])), sources: c.sources?.map((x) => x.sourceLabel) });
       }
-      void settings;
     }
     await this.store.update('privacy_requests', req.id, { status: 'completed', resolvedAt: this.now(), resolvedBy: ctx.user.id, result: { deleted: result.deleted, suppressed: result.suppressed } });
     await this.audit(ctx, `privacy.${req.type}_completed`, { workspaceId: ws.id, targetType: 'privacy_request', targetId: req.id, details: { deleted: result.deleted, suppressed: result.suppressed } });
@@ -1597,7 +1748,7 @@ export class Platform {
     const oldRejected = prospects.filter((p) => ['rejected'].includes(p.qualification) || ['not_a_fit', 'lost', 'declined'].includes(p.stage)).filter((p) => daysBetween(p.updatedAt, this.now()) > s.retentionMonthsRejected * 30);
     if (!dryRun) {
       for (const p of oldRejected) await this.#purgeProspect(ws.id, p.id);
-      for (const c of oldContacts) await this.store.delete('contacts', c.id);
+      for (const c of oldContacts) await this.#purgeContact(ws, c);
       await this.audit(ctx, 'retention.run', { workspaceId: ws.id, details: { contacts: oldContacts.length, prospects: oldRejected.length } });
     }
     return { dryRun, contacts: oldContacts.length, prospects: oldRejected.length, policy: { unsavedMonths: s.retentionMonthsUnsaved, rejectedMonths: s.retentionMonthsRejected } };

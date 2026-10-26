@@ -45,7 +45,11 @@ export function checkDraft(text) {
   return { ok: !issues.length, issues };
 }
 
-export function buildIntroDraft({ track, company, contact, senderName = 'Tracie Jones', senderOrg = 'Fractional Impact' }) {
+// CAN-SPAM: a commercial email needs a valid postal address and a clear way to opt out.
+function footer(addr) {
+  return ['', addr || '[Add your postal address in Data Settings before sending]', 'Not interested? Reply "unsubscribe" and I will not email you again.'];
+}
+export function buildIntroDraft({ track, company, contact, senderName = 'Tracie Jones', senderOrg = 'Fractional Impact', senderAddress = '' }) {
   const first = v(contact, 'firstName') || String(v(contact, 'fullName') || '').split(' ')[0] || 'there';
   const firm = v(company, 'name');
   const used = [];
@@ -63,6 +67,7 @@ export function buildIntroDraft({ track, company, contact, senderName = 'Tracie 
       '',
       `${senderName}`,
       senderOrg,
+      ...footer(senderAddress),
     ].join('\n');
   } else {
     const loc = use(company, 'city');
@@ -79,6 +84,7 @@ export function buildIntroDraft({ track, company, contact, senderName = 'Tracie 
       '',
       `${senderName}`,
       senderOrg,
+      ...footer(senderAddress),
     ].join('\n');
   }
   const check = checkDraft(body);

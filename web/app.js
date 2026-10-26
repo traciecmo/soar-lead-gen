@@ -31,6 +31,33 @@ const money = (n) => (n == null ? '—' : '$' + fmtBig(Number(n)));
 let idemSeq = 0;
 const idem = () => `${Date.now().toString(36)}-${(++idemSeq).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
+// Bulk-action controls declare what they need: data-sel="1" (some rows) or "icp" (rows + a profile).
+function syncBulk(kind) {
+  const n = S.selected[kind].size;
+  document.querySelectorAll('#main [data-sel]').forEach((el) => {
+    const off = !n || (el.dataset.sel === 'icp' && !S.search[kind]?.icpId);
+    el.disabled = off;
+    el.title = !n ? 'Select rows first' : off ? 'Choose a profile first' : '';
+  });
+  const c = document.getElementById('sel-count');
+  if (c) c.textContent = n ? ` · ${n} selected` : '';
+}
+function pager(kind, r) {
+  const pages = Math.max(1, Math.ceil(r.total / r.pageSize));
+  if (pages <= 1) return null;
+  const go = (n) => { S.search[kind].page = n; render(); };
+  return h('div', { class: 'row', style: 'justify-content:flex-end' },
+    h('button', { class: 'btn small', disabled: r.page <= 1, onclick: () => go(r.page - 1) }, 'Previous'),
+    h('span', { class: 'small muted num' }, `Page ${r.page} of ${pages}`),
+    h('button', { class: 'btn small', disabled: r.page >= pages, onclick: () => go(r.page + 1) }, 'Next'));
+}
+function selectAllBox(kind, rows) {
+  return h('input', { type: 'checkbox', 'aria-label': 'Select all on this page', onchange: (e) => {
+    rows.forEach((x) => (e.target.checked ? S.selected[kind].add(x.id) : S.selected[kind].delete(x.id)));
+    document.querySelectorAll(`#main input[data-row="${kind}"]`).forEach((cb) => { cb.checked = e.target.checked; });
+    syncBulk(kind);
+  } });
+}
 function toast(msg, err) {
   document.querySelectorAll('.toast').forEach((t) => t.remove());
   const t = h('div', { class: 'toast' + (err ? ' err' : ''), role: 'status' }, msg);
@@ -284,25 +311,27 @@ async function viewCompanies(main) {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'co-sup', checked: p.includeSuppressed, onchange: (e) => { p.includeSuppressed = e.target.checked; render(); } }), 'Show suppressed'),
     savedSearchPicker('companies')));
   put(main, filters);
-  const r = await call('searchCompanies', S.wsId, { ...p, pageSize: 100 });
+  let r = await call('searchCompanies', S.wsId, { ...p, pageSize: 50 });
+  if (!r.results.length && (p.page || 1) > 1) { p.page = 1; r = await call('searchCompanies', S.wsId, { ...p, pageSize: 50 }); }
   const sel = S.selected.companies;
   const bulk = h('div', { class: 'row' },
-    h('span', { class: 'muted small' }, `${r.total} of ${r.catalogSize} companies${sel.size ? ` · ${sel.size} selected` : ''}`),
-    can('enrich.request') ? h('button', { class: 'btn', disabled: !sel.size, onclick: () => enrichModal('domain_search', [...sel]) }, 'Find decision-makers…') : null,
-    can('prospect.write') ? h('button', { class: 'btn', disabled: !sel.size || !p.icpId, title: p.icpId ? '' : 'Choose a profile first', onclick: () => bulkSave('companies', [...sel]) }, 'Save as company prospects') : null);
+    h('span', { class: 'muted small' }, `${r.total} of ${r.catalogSize} companies`, h('span', { id: 'sel-count' })),
+    can('enrich.request') ? h('button', { class: 'btn', 'data-sel': '1', onclick: () => enrichModal('domain_search', [...sel]) }, 'Find decision-makers…') : null,
+    can('prospect.write') ? h('button', { class: 'btn', 'data-sel': 'icp', onclick: () => bulkSave('companies', [...sel]) }, 'Save as company prospects') : null);
   put(main, bulk);
   if (!r.total) { put(main, h('div', { class: 'panel empty' }, r.catalogSize ? 'No companies match these filters.' : 'No companies yet. Import the SEC adviser file or your own CSV in Data Settings.')); return; }
   put(main, h('div', { class: 'table-wrap' }, h('table', {},
-    h('tr', {}, h('th', {}, h('input', { type: 'checkbox', 'aria-label': 'Select all', onchange: (e) => { r.results.forEach((x) => (e.target.checked ? sel.add(x.id) : sel.delete(x.id))); render(); } })), h('th', {}, 'Company'), h('th', {}, 'Location'), h('th', {}, 'Size'), h('th', {}, 'Key facts'), h('th', {}, 'Fit'), h('th', {}, 'Missing'), h('th', {}, 'Contacts')),
+    h('tr', {}, h('th', {}, selectAllBox('companies', r.results)), h('th', {}, 'Company'), h('th', {}, 'Location'), h('th', {}, 'Size'), h('th', {}, 'Key facts'), h('th', {}, 'Fit'), h('th', {}, 'Missing'), h('th', {}, 'Contacts')),
     r.results.map((c) => h('tr', { class: 'click' + (c.suppressed ? ' dim' : ''), onclick: (e) => { if (e.target.type !== 'checkbox') openDrawer('company', c.id); } },
-      h('td', {}, h('input', { type: 'checkbox', 'aria-label': 'Select ' + c.name, checked: sel.has(c.id), onchange: (e) => { e.target.checked ? sel.add(c.id) : sel.delete(c.id); } })),
+      h('td', {}, h('input', { type: 'checkbox', 'data-row': 'companies', 'aria-label': 'Select ' + c.name, checked: sel.has(c.id), onchange: (e) => { e.target.checked ? sel.add(c.id) : sel.delete(c.id); syncBulk('companies'); } })),
       h('td', {}, h('div', {}, h('b', {}, titleCase(c.name)), ' ', simChip(c), suppressedChip(c), c.international ? h('span', { class: 'chip warn', title: 'Outside the US' }, 'Non-US') : null), h('div', { class: 'prov' }, c.domain || 'no website'), srcLine(c.fields.name)),
       h('td', {}, [c.fields.city?.value, c.fields.state?.value].filter(Boolean).join(', ') || '—'),
       h('td', { class: 'num' }, c.fields.employees ? `${c.fields.employees.value} emp.` : '—'),
       h('td', { class: 'small' }, c.fields.aum ? h('div', {}, `AUM ${money(c.fields.aum.value)} `, statusChip(c.fields.aum.status)) : null, c.fields.category?.value || c.fields.industry?.value || ''),
       h('td', {}, fitChip(c.fit)),
       h('td', { class: 'small muted' }, c.missing.length ? `${c.missing.length}: ${c.missing.slice(0, 3).join(', ')}${c.missing.length > 3 ? '…' : ''}` : 'None'),
-      h('td', { class: 'num' }, c.contactCount))))));
+      h('td', { class: 'num' }, c.contactCount))))), pager('companies', r));
+  syncBulk('companies');
 }
 async function viewContacts(main) {
   const p = S.search.contacts;
@@ -318,24 +347,26 @@ async function viewContacts(main) {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'ct-hide-ex', checked: p.hideExcluded, onchange: (e) => { p.hideExcluded = e.target.checked; render(); } }), 'Hide excluded'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', id: 'ct-sup', checked: p.includeSuppressed, onchange: (e) => { p.includeSuppressed = e.target.checked; render(); } }), 'Show suppressed'),
     savedSearchPicker('contacts'))));
-  const r = await call('searchContacts', S.wsId, { ...p, pageSize: 100 });
+  let r = await call('searchContacts', S.wsId, { ...p, pageSize: 50 });
+  if (!r.results.length && (p.page || 1) > 1) { p.page = 1; r = await call('searchContacts', S.wsId, { ...p, pageSize: 50 }); }
   const sel = S.selected.contacts;
   put(main, h('div', { class: 'row' },
-    h('span', { class: 'muted small' }, `${r.total} of ${r.catalogSize} contacts${sel.size ? ` · ${sel.size} selected` : ''}`),
-    can('enrich.request') ? h('button', { class: 'btn', disabled: !sel.size, onclick: () => enrichModal('email_verify', [...sel]) }, 'Verify emails…') : null,
-    can('prospect.write') ? h('button', { class: 'btn primary', disabled: !sel.size || !p.icpId, title: p.icpId ? '' : 'Choose a profile first', onclick: () => bulkSave('contacts', [...sel]) }, 'Save as prospects') : null));
+    h('span', { class: 'muted small' }, `${r.total} of ${r.catalogSize} contacts`, h('span', { id: 'sel-count' })),
+    can('enrich.request') ? h('button', { class: 'btn', 'data-sel': '1', onclick: () => enrichModal('email_verify', [...sel]) }, 'Verify emails…') : null,
+    can('prospect.write') ? h('button', { class: 'btn primary', 'data-sel': 'icp', onclick: () => bulkSave('contacts', [...sel]) }, 'Save as prospects') : null));
   if (r.results[0]?.masked) put(main, h('div', { class: 'callout' }, 'Read-only role: emails and phone numbers are masked.'));
   if (!r.total) { put(main, h('div', { class: 'panel empty' }, r.catalogSize ? 'No contacts match these filters.' : 'No contacts yet. Import a CSV or run "Find decision-makers" on companies.')); return; }
   put(main, h('div', { class: 'table-wrap' }, h('table', {},
-    h('tr', {}, h('th', {}, h('input', { type: 'checkbox', 'aria-label': 'Select all', onchange: (e) => { r.results.forEach((x) => (e.target.checked ? sel.add(x.id) : sel.delete(x.id))); render(); } })), h('th', {}, 'Person'), h('th', {}, 'Company'), h('th', {}, 'Business email'), h('th', {}, 'Fit'), h('th', {}, 'Missing'), h('th', {}, '')),
+    h('tr', {}, h('th', {}, selectAllBox('contacts', r.results)), h('th', {}, 'Person'), h('th', {}, 'Company'), h('th', {}, 'Business email'), h('th', {}, 'Fit'), h('th', {}, 'Missing'), h('th', {}, '')),
     r.results.map((c) => h('tr', { class: 'click' + (c.suppressed ? ' dim' : '') , onclick: (e) => { if (e.target.type !== 'checkbox' && e.target.tagName !== 'BUTTON') openDrawer(c.prospect ? 'prospect' : 'contact', c.prospect ? c.prospect.id : c.id); } },
-      h('td', {}, h('input', { type: 'checkbox', 'aria-label': 'Select ' + c.name, checked: sel.has(c.id), onchange: (e) => { e.target.checked ? sel.add(c.id) : sel.delete(c.id); } })),
+      h('td', {}, h('input', { type: 'checkbox', 'data-row': 'contacts', 'aria-label': 'Select ' + c.name, checked: sel.has(c.id), onchange: (e) => { e.target.checked ? sel.add(c.id) : sel.delete(c.id); syncBulk('contacts'); } })),
       h('td', {}, h('b', {}, c.name), ' ', simChip(c), suppressedChip(c), h('div', { class: 'small' }, c.fields.title?.value || h('span', { class: 'muted' }, 'title unknown')), srcLine(c.fields.fullName)),
       h('td', { class: 'small' }, c.company ? titleCase(c.company.name) : h('span', { class: 'muted' }, '—')),
       h('td', {}, c.fields.email ? [h('div', { class: 'mono' }, c.fields.email.value), statusChip(c.fields.email.status), srcLine(c.fields.email)] : h('span', { class: 'muted small' }, 'None')),
       h('td', {}, fitChip(c.fit)),
       h('td', { class: 'small muted' }, c.missing.length),
-      h('td', {}, c.prospect ? h('span', { class: 'chip accent' }, 'Prospect') : null))))));
+      h('td', {}, c.prospect ? h('span', { class: 'chip accent' }, 'Prospect') : null))))), pager('contacts', r));
+  syncBulk('contacts');
 }
 async function bulkSave(kind, ids) {
   const icpId = S.search[kind].icpId;
@@ -459,13 +490,12 @@ function historyList(hist) {
 }
 const fmtVal = (v) => (v == null || v === '' ? '∅' : Array.isArray(v) ? v.join(', ') : String(v).slice(0, 60));
 async function drawContact(d, id) {
-  const res = await call('searchContacts', S.wsId, { includeSuppressed: true, pageSize: 100 });
-  const c = res.results.find((x) => x.id === id);
-  if (!c) throw new Error('Contact not found.');
+  const { contact: c, history } = await call('getContact', S.wsId, id);
   put(d, h('h2', { class: 'title' }, c.name), h('div', { class: 'row' }, simChip(c), suppressedChip(c), c.company ? h('button', { class: 'btn ghost', onclick: () => openDrawer('company', c.company.id) }, titleCase(c.company.name)) : null));
   if (c.suppressed) put(d, h('div', { class: 'callout bad' }, `Suppressed: ${c.suppressed.reason}. It cannot be saved, exported or drafted to.`));
   else if (can('prospect.write')) put(d, h('div', { class: 'row' }, h('select', { id: 'ct-save', 'aria-label': 'Save as prospect', onchange: async (e) => { if (e.target.value) { const p = await act(() => call('saveProspect', S.wsId, { contactId: c.id, icpId: e.target.value }), 'Saved as prospect'); if (p) openDrawer('prospect', p.id); } } }, h('option', { value: '' }, 'Save as prospect with profile…'), S.icps.map((i) => h('option', { value: i.id }, `${i.name}${i.track === 'recruit' ? ' (recruitment)' : ''}`)))));
   put(d, h('h3', {}, 'Person facts'), factsTable(c, 'contact', can('prospect.correct')));
+  if (history.length) put(d, h('h3', {}, 'Change history'), historyList(history));
 }
 async function drawProspect(d, id) {
   const r = await call('getProspect', S.wsId, id);
@@ -508,7 +538,7 @@ async function drawProspect(d, id) {
   // Notes, tasks, lists
   const noteIn = h('textarea', { id: 'pr-note', placeholder: 'Your note (kept separate from sourced facts and AI suggestions)', style: 'min-height:60px' });
   put(d, h('h3', {}, 'Notes'), can('note.write') ? h('div', { class: 'stack' }, noteIn, h('div', {}, h('button', { class: 'btn small', onclick: async () => { if (await act(() => call('addNote', S.wsId, p.id, { body: noteIn.value }), 'Note added')) noteIn.value = ''; } }, 'Add note'))) : null,
-    r.notes.length ? h('div', { class: 'stack' }, r.notes.map((n) => h('div', { class: 'note' }, h('div', { class: 'row spread small' }, h('b', {}, `Note by ${n.authorName}`), h('span', { class: 'mono' }, fmtDate(n.at))), h('pre', {}, n.body)))) : h('p', { class: 'muted small' }, 'No notes yet.'));
+    r.notes.length ? h('div', { class: 'stack' }, r.notes.map((n) => h('div', { class: 'note' }, h('div', { class: 'row spread small' }, h('b', {}, `Note by ${n.authorName}`), h('span', { class: 'mono' }, fmtDate(n.at))), h('pre', {}, n.body), n.warnings?.length ? h('div', { class: 'callout warn small' }, n.warnings.join(' ')) : null))) : h('p', { class: 'muted small' }, 'No notes yet.'));
   const taskIn = h('input', { id: 'pr-task', placeholder: 'e.g. Confirm managing partner on firm website' });
   const taskDue = h('input', { id: 'pr-task-due', type: 'date' });
   put(d, h('h3', {}, 'Tasks'), can('task.write') ? h('div', { class: 'row' }, taskIn, taskDue, h('button', { class: 'btn small', onclick: () => act(() => call('createTask', S.wsId, { prospectId: p.id, title: taskIn.value, due: taskDue.value }), 'Task added') }, 'Add task')) : null,
@@ -530,7 +560,7 @@ function draftBlock(dr) {
   const body = h('textarea', { id: 'dr-' + dr.id, style: 'min-height:170px' }, dr.body);
   const subj = h('input', { id: 'drs-' + dr.id, value: dr.subject });
   return h('div', { class: 'note ai' },
-    h('div', { class: 'row spread' }, h('b', {}, dr.kind === 'user_edited_draft' ? 'Edited draft' : 'Suggested draft'), h('span', { class: 'chip sim' }, dr.method === 'template' ? 'Generated from verified facts' : 'AI-generated')),
+    h('div', { class: 'row spread' }, h('b', {}, dr.kind === 'user_edited_draft' ? 'Edited draft' : 'Suggested draft'), h('span', { class: 'chip sim' }, dr.method === 'template' ? 'Generated from stored facts (see sources)' : 'AI-generated')),
     h('div', { class: 'small muted' }, dr.label), h('label', { class: 'field' }, 'Subject', subj), body,
     dr.check && !dr.check.ok ? h('div', { class: 'callout bad small' }, dr.check.issues.join(' ')) : null,
     h('div', { class: 'prov' }, 'Facts used: ' + (dr.citations.map((c) => `${FIELD_LABELS[c.field] || c.field} (${c.source})`).join('; ') || 'none beyond the name')),
@@ -560,22 +590,31 @@ async function viewProspects(main) {
   const ps = await call('listProspects', S.wsId, f);
   const sel = S.selected.prospects;
   const ids = () => [...sel];
-  put(main, h('div', { class: 'row' }, h('span', { class: 'small muted' }, `${ps.length} prospects${sel.size ? ` · ${sel.size} selected` : ''}`),
-    can('list.write') && lists.length ? h('select', { 'aria-label': 'Add selected to list', id: 'pf-addlist', disabled: !sel.size, onchange: (e) => e.target.value && act(() => call('updateList', S.wsId, e.target.value, { add: ids() }), 'Added to list') }, h('option', { value: '' }, 'Add selected to list…'), lists.map((l) => h('option', { value: l.id }, l.name))) : null,
-    f.listId && can('list.write') ? h('button', { class: 'btn', disabled: !sel.size, onclick: () => act(() => call('updateList', S.wsId, f.listId, { remove: ids() }), 'Removed from list') }, 'Remove from list') : null,
-    can('export.request') ? h('button', { class: 'btn', disabled: !sel.size, onclick: () => exportModal(ids()) }, 'Export for GoHighLevel…') : null,
-    can('crm.request') ? h('button', { class: 'btn', disabled: !sel.size, onclick: () => crmModal(ids()) }, 'Send to CRM…') : null));
+  put(main, h('div', { class: 'row' }, h('span', { class: 'small muted' }, `${ps.length} prospects`, h('span', { id: 'sel-count' })),
+    can('list.write') && lists.length ? h('select', { 'aria-label': 'Add selected to list', id: 'pf-addlist', 'data-sel': '1', onchange: (e) => e.target.value && act(() => call('updateList', S.wsId, e.target.value, { add: ids() }), 'Added to list') }, h('option', { value: '' }, 'Add selected to list…'), lists.map((l) => h('option', { value: l.id }, l.name))) : null,
+    f.listId && can('list.write') ? h('button', { class: 'btn', 'data-sel': '1', onclick: () => act(() => call('updateList', S.wsId, f.listId, { remove: ids() }), 'Removed from list') }, 'Remove from list') : null,
+    can('export.request') ? h('button', { class: 'btn', 'data-sel': '1', onclick: () => exportModal(ids()) }, 'Export for GoHighLevel…') : null,
+    can('crm.request') ? h('button', { class: 'btn', 'data-sel': '1', onclick: () => crmModal(ids()) }, 'Send to CRM…') : null));
   if (!ps.length) { put(main, h('div', { class: 'panel empty' }, 'No prospects match. Save people from Contact Search or firms from Company Search.')); return; }
-  put(main, h('div', { class: 'table-wrap' }, h('table', {}, h('tr', {}, h('th', {}, h('input', { type: 'checkbox', 'aria-label': 'Select all', onchange: (e) => { ps.forEach((x) => (e.target.checked ? sel.add(x.id) : sel.delete(x.id))); render(); } })), h('th', {}, 'Prospect'), h('th', {}, 'Pipeline / stage'), h('th', {}, 'Qualification'), h('th', {}, 'Fit at save'), h('th', {}, 'Owner'), h('th', {}, 'Next step'), h('th', {}, 'Last activity')),
-    ps.map((p) => h('tr', { class: 'click' + (p.suppressed ? ' dim' : ''), onclick: (e) => { if (e.target.type !== 'checkbox') openDrawer('prospect', p.id); } },
-      h('td', {}, h('input', { type: 'checkbox', 'aria-label': 'Select ' + p.name, checked: sel.has(p.id), onchange: (e) => { e.target.checked ? sel.add(p.id) : sel.delete(p.id); } })),
+  const PAGE = 50;
+  const pages = Math.max(1, Math.ceil(ps.length / PAGE));
+  S.prospectPage = Math.min(S.prospectPage || 1, pages);
+  const pageRows = ps.slice((S.prospectPage - 1) * PAGE, S.prospectPage * PAGE);
+  put(main, h('div', { class: 'table-wrap' }, h('table', {}, h('tr', {}, h('th', {}, selectAllBox('prospects', pageRows)), h('th', {}, 'Prospect'), h('th', {}, 'Pipeline / stage'), h('th', {}, 'Qualification'), h('th', {}, 'Fit at save'), h('th', {}, 'Owner'), h('th', {}, 'Next step'), h('th', {}, 'Last activity')),
+    pageRows.map((p) => h('tr', { class: 'click' + (p.suppressed ? ' dim' : ''), onclick: (e) => { if (e.target.type !== 'checkbox') openDrawer('prospect', p.id); } },
+      h('td', {}, h('input', { type: 'checkbox', 'aria-label': 'Select ' + p.name, checked: sel.has(p.id), 'data-row': 'prospects', onchange: (e) => { e.target.checked ? sel.add(p.id) : sel.delete(p.id); syncBulk('prospects'); } })),
       h('td', {}, h('b', {}, p.name || titleCase(p.companyName)), ' ', simChip(p), p.suppressed ? h('span', { class: 'chip bad' }, 'Suppressed') : null, h('div', { class: 'small muted' }, [p.title, titleCase(p.companyName)].filter(Boolean).join(' · '))),
       h('td', { class: 'small' }, `${p.track === 'client' ? 'Client' : 'Recruit'} · ${STAGE_LABELS[p.stage]}`),
       h('td', {}, qualChip(p.qualification)),
       h('td', { class: 'small num' }, p.fitSnapshot ? `${BAND_LABELS[p.fitSnapshot.band]}${p.fitSnapshot.score != null ? ' ' + p.fitSnapshot.score : ''}` : '—'),
       h('td', { class: 'small' }, p.ownerName),
       h('td', { class: 'small' }, p.nextStep ? `${p.nextStep}${p.nextStepDue ? ` (${p.nextStepDue})` : ''}` : h('span', { class: 'muted' }, '—')),
-      h('td', { class: 'mono' }, fmtDate(p.lastActivityAt)))))));
+      h('td', { class: 'mono' }, fmtDate(p.lastActivityAt)))))),
+  pages > 1 ? h('div', { class: 'row', style: 'justify-content:flex-end' },
+    h('button', { class: 'btn small', disabled: S.prospectPage <= 1, onclick: () => { S.prospectPage--; render(); } }, 'Previous'),
+    h('span', { class: 'small muted num' }, `Page ${S.prospectPage} of ${pages}`),
+    h('button', { class: 'btn small', disabled: S.prospectPage >= pages, onclick: () => { S.prospectPage++; render(); } }, 'Next')) : null);
+  syncBulk('prospects');
 }
 function newListModal() {
   const n = h('input', { id: 'nl-name' });
@@ -745,7 +784,7 @@ async function tabImports(box) {
     const out = h('div', {});
     put(box, h('section', { class: 'panel stack' }, h('h2', {}, 'Import authorized data'),
       h('div', { class: 'form-grid' }, h('label', { class: 'field' }, 'Type', kind), h('label', { class: 'field' }, 'File', file), h('label', { class: 'field' }, 'File date (SEC report month)', date)),
-      h('label', { class: 'check' }, attest, 'For your own CSV: my organization is permitted to use these records for business prospecting (e.g., our own CRM export or a licensed list). Do not upload scraped data.'),
+      h('label', { class: 'check' }, attest, h('span', {}, h('b', {}, 'Required. '), 'SEC file: this is the unmodified adviser file from sec.gov, only re-saved as CSV. Your own CSV: my organization is permitted to use these records for business prospecting (e.g., our own CRM export or a licensed list). Never upload scraped data.')),
       h('div', { class: 'small muted' }, 'SEC file: download "Information About Registered Investment Advisers" from sec.gov, open it, and save the sheet as CSV. Headers are matched automatically; unrecognized columns are listed, not guessed. Personal mailboxes and columns about protected traits are ignored.'),
       h('div', {}, h('button', {
         class: 'btn primary', onclick: async () => {
@@ -828,11 +867,11 @@ async function tabPolicy(box) {
     h('h3', {}, 'Freshness & retention'),
     h('div', { class: 'form-grid' }, n('st-fresh', 'Mark facts stale after (days)', s.freshnessDays), n('st-ret1', 'Delete unsaved catalog contacts after (months)', s.retentionMonthsUnsaved), n('st-ret2', 'Delete rejected prospects after (months)', s.retentionMonthsRejected)),
     h('h3', {}, 'Fields allowed in exports'), h('div', { class: 'row' }, exp),
-    h('h3', {}, 'Draft signature'), h('div', { class: 'form-grid' }, h('label', { class: 'field' }, 'Sender name', h('input', { id: 'st-sn', value: s.senderName, disabled: !edit })), h('label', { class: 'field' }, 'Organization', h('input', { id: 'st-so', value: s.senderOrg, disabled: !edit }))),
+    h('h3', {}, 'Draft signature'), h('div', { class: 'form-grid' }, h('label', { class: 'field' }, 'Sender name', h('input', { id: 'st-sn', value: s.senderName, disabled: !edit })), h('label', { class: 'field' }, 'Organization', h('input', { id: 'st-so', value: s.senderOrg, disabled: !edit })), h('label', { class: 'field' }, 'Postal address (required in commercial email)', h('input', { id: 'st-sa', value: s.senderAddress || '', disabled: !edit }))),
     edit ? h('div', { class: 'row' }, h('button', {
       class: 'btn primary', onclick: () => {
         const v = (id) => document.getElementById(id).value;
-        return act(() => call('updateSettings', S.wsId, { monthlyCreditCap: v('st-cap'), perUserDailyCredits: v('st-user'), approvalThresholdCredits: v('st-thr'), freshnessDays: v('st-fresh'), retentionMonthsUnsaved: v('st-ret1'), retentionMonthsRejected: v('st-ret2'), senderName: v('st-sn'), senderOrg: v('st-so'), providerApproved: { hunter: hunterOk.checked }, exportFields: Object.fromEntries(Object.keys(s.exportFields).map((k) => [k, document.getElementById('ef-' + k).checked])) }), 'Settings saved');
+        return act(() => call('updateSettings', S.wsId, { monthlyCreditCap: v('st-cap'), perUserDailyCredits: v('st-user'), approvalThresholdCredits: v('st-thr'), freshnessDays: v('st-fresh'), retentionMonthsUnsaved: v('st-ret1'), retentionMonthsRejected: v('st-ret2'), senderName: v('st-sn'), senderOrg: v('st-so'), senderAddress: v('st-sa'), providerApproved: { hunter: hunterOk.checked }, exportFields: Object.fromEntries(Object.keys(s.exportFields).map((k) => [k, document.getElementById('ef-' + k).checked])) }), 'Settings saved');
       },
     }, 'Save settings')) : h('p', { class: 'small muted' }, 'Only admins can change these.')));
   if (can('privacy.manage')) {

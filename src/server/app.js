@@ -16,7 +16,7 @@ export const RPC_METHODS = new Set([
   'listWorkspaces', 'createWorkspace', 'listUsers', 'verifyAuditChain', 'me', 'setMember', 'listMembers',
   'getSettings', 'updateSettings', 'setCredential', 'removeCredential', 'listConnections',
   'listIcps', 'createIcp', 'updateIcp', 'archiveIcp', 'installStarterProfiles',
-  'importFile', 'listDatasets', 'searchCompanies', 'searchContacts', 'getCompany', 'saveSearch', 'listSavedSearches', 'deleteSavedSearch',
+  'importFile', 'listDatasets', 'searchCompanies', 'searchContacts', 'getCompany', 'getContact', 'saveSearch', 'listSavedSearches', 'deleteSavedSearch',
   'usageSummary', 'estimateEnrichment', 'requestEnrichment', 'approveJob', 'cancelJob', 'listJobs', 'getJob',
   'saveProspect', 'listProspects', 'getProspect', 'updateProspect', 'qualifyProspect', 'approveProspect', 'deleteProspect',
   'correctField', 'findDuplicates', 'mergeRecords', 'addNote', 'createTask', 'updateTask', 'listTasks', 'createList', 'updateList', 'listLists', 'deleteList',
@@ -47,6 +47,7 @@ export function createApp({ platform, store, publicDir, secureCookies = false, l
     res.end(JSON.stringify(body));
   }
   async function readBody(req, limit) {
+    if (Number(req.headers['content-length'] || 0) > limit) throw new AppError(413, 'too_large', 'Request too large.');
     const chunks = [];
     let size = 0;
     for await (const c of req) {
@@ -58,7 +59,7 @@ export function createApp({ platform, store, publicDir, secureCookies = false, l
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new AppError(400, 'bad_json', 'Malformed JSON.'); }
   }
   function cookies(req) {
-    return Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
+    return Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => { try { return [k, decodeURIComponent(v.join('='))]; } catch { return [k, '']; } }));
   }
   async function session(req) {
     const tok = cookies(req)[cookieName];
@@ -127,7 +128,11 @@ export function createApp({ platform, store, publicDir, secureCookies = false, l
     }
     if (path === '/api/password') {
       const b = await readBody(req, 10000);
-      if (!verifyPassword(b.current, sess.user.passwordHash)) throw new AppError(400, 'bad_credentials', 'Current password is incorrect.');
+      const key = `pw:${sess.user.id}`;
+      if (await locked(key)) throw new AppError(429, 'locked', 'Too many attempts. Try again in 15 minutes.');
+      const okPw = verifyPassword(b.current, sess.user.passwordHash);
+      await throttle(key, okPw);
+      if (!okPw) throw new AppError(400, 'bad_credentials', 'Current password is incorrect.');
       let h;
       try { h = hashPassword(String(b.next || '')); } catch (e) { throw new AppError(400, 'weak_password', e.message); }
       await store.update('users', sess.user.id, { passwordHash: h, mustChangePassword: false });
@@ -136,6 +141,7 @@ export function createApp({ platform, store, publicDir, secureCookies = false, l
       return send(res, 200, { ok: true });
     }
     if (path === '/api/users') {
+      if (sess.user.orgRole !== 'owner') throw new AppError(403, 'forbidden', 'Only the organization owner can do this.');
       const b = await readBody(req, 10000);
       const temp = generatePassword();
       const u = await platform.createUser(ctx, { email: b.email, name: b.name, passwordHash: hashPassword(temp) });
@@ -155,7 +161,8 @@ export function createApp({ platform, store, publicDir, secureCookies = false, l
 
   async function staticFile(req, res, url) {
     let p = url.pathname === '/' ? '/index.html' : url.pathname;
-    p = normalize(decodeURIComponent(p)).replace(/^([/\\])+/, '');
+    try { p = decodeURIComponent(p); } catch { headers(res); res.writeHead(400); return res.end('Bad request'); }
+    p = normalize(p).replace(/^([/\\])+/, '');
     if (p.includes('..') || !TYPES[extname(p)]) { headers(res); res.writeHead(404); return res.end('Not found'); }
     try {
       const buf = await readFile(join(publicDir, p));
@@ -173,7 +180,11 @@ export function createApp({ platform, store, publicDir, secureCookies = false, l
       else if (req.method === 'GET') await staticFile(req, res, url);
       else { headers(res); res.writeHead(405); res.end(); }
     } catch (e) {
-      if (e instanceof AppError) send(res, e.status, { error: { code: e.code, message: e.message, details: e.details } });
+      if (e instanceof AppError) {
+        // After an oversized body the rest of the upload is still on the socket: close the connection.
+        if (e.status === 413) { res.setHeader('Connection', 'close'); res.on('finish', () => req.destroy()); }
+        send(res, e.status, { error: { code: e.code, message: e.message, details: e.details } });
+      }
       else { log(`[error] ${req.method} ${url.pathname}: ${redact(e?.stack || e)}`); send(res, 500, { error: { code: 'server_error', message: 'Something went wrong. It has been logged.' } }); }
     } finally {
       // Never log bodies, cookies or query strings.

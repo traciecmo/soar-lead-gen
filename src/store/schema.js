@@ -27,7 +27,7 @@ export const COLLECTIONS = {
   privacy_requests: { index: ['workspaceId'] },
   drafts: { index: ['workspaceId', 'prospectId'] },
   research: { index: ['workspaceId', 'companyId'] },
-  audit: { index: ['orgId'] },
+  audit: { unique: [['orgId', 'seq']], index: ['orgId'] },
   settings: { unique: [['workspaceId']] },
   login_attempts: { unique: [['key']] },
 };

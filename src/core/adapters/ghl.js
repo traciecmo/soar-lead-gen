@@ -15,13 +15,14 @@ export const GHL_CSV_HEADERS = [
 export function buildGhlCsv(rows, { dndMode = 'tag', batchId, pipelineName = 'InfuseOS Prospecting' } = {}) {
   const seen = new Set();
   const out = [];
-  for (const { prospect, company, contact, approvedByName, provenance, allowedFields } of rows) {
+  for (const { prospect, company, contact, approvedByName, provenance, allowedFields, synthetic } of rows) {
     const f = (e, k) => (allowedFields?.has(k) === false ? '' : e?.fields?.[k]?.value ?? '');
     const email = String(f(contact, 'email') || '').toLowerCase();
     if (email && seen.has(email)) continue;
     if (email) seen.add(email);
     const tags = ['infuse-prospect', `icp-${slug(prospect.icpName || prospect.track)}`, `batch-${batchId}`];
     if (dndMode === 'tag') tags.push('no-sms-no-call');
+    if (synthetic) tags.push('synthetic-demo');
     const name = String(f(contact, 'fullName') || '');
     out.push({
       'First Name': contact?.fields?.firstName?.value || name.split(' ')[0] || '',
@@ -38,7 +39,7 @@ export function buildGhlCsv(rows, { dndMode = 'tag', batchId, pipelineName = 'In
       DND: dndMode === 'all' ? 'true' : '',
       'Job Title': f(contact, 'title'),
       'ICP Segment': prospect.icpName || '',
-      'Fit Score': prospect.fit?.score ?? '',
+      'Fit Score': prospect.fitSnapshot?.score ?? '',
       'InfuseOS Prospect ID': prospect.id,
       'Data Provenance': provenance,
       'Approved By': approvedByName || '',
@@ -116,10 +117,11 @@ export class SimulatedCrm {
     this.simulated = true;
     this.contacts = new Map();
   }
-  async pushContact({ contact }) {
-    const key = (contact.email || contact.phone || contact.firstName + contact.lastName).toLowerCase();
+  // Keyed per workspace so one tenant can never observe another tenant's simulated pushes.
+  async pushContact({ workspaceId, contact }) {
+    const key = `${workspaceId}:` + (contact.email || contact.phone || contact.firstName + contact.lastName).toLowerCase();
     const existed = this.contacts.has(key);
     this.contacts.set(key, contact);
-    return { action: existed ? 'updated' : 'created', remoteId: 'sim_' + key.replace(/[^a-z0-9]/g, '').slice(0, 16) };
+    return { action: existed ? 'updated' : 'created', remoteId: 'sim_' + key.split(':').slice(1).join(':').replace(/[^a-z0-9]/g, '').slice(0, 16) };
   }
 }

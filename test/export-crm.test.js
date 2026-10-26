@@ -82,6 +82,7 @@ test('live CRM: blocked by server flag; requires location, token, second person 
   // mark the underlying records as non-synthetic real imports for this test
   for (const c of ['contacts', 'companies']) for (const r of await t.store.find(c, {})) {
     for (const f of Object.values(r.fields)) f.sourceType = 'csv_user';
+    for (const src of r.sources || []) src.sourceType = 'csv_user';
     r.synthetic = false; await t.store.replace(c, r.id, r);
   }
   await t.store.update('prospects', p.id, { synthetic: false });
