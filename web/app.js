@@ -1,4 +1,4 @@
-// InfuseOS Prospecting — browser UI. Talks to an `api` object: HTTP in server mode, or an in-browser
+// SOAR Lead Gen — browser UI. Talks to an `api` object: HTTP in server mode, or an in-browser
 // copy of the same service layer in the preview. Every action is authorized by the service layer.
 import { VERIFICATION, PIPELINES, STAGE_LABELS, FIELD_LABELS, SOURCE_TYPES } from '../src/core/model.js';
 import { BAND_LABELS, fmtBig } from '../src/core/icp.js';
@@ -124,14 +124,14 @@ async function enter() {
   if (S.user?.mustChangePassword) return renderPasswordChange();
   S.workspaces = await api.call('listWorkspaces');
   if (!S.workspaces.length) { $root().replaceChildren(h('div', { class: 'login' }, h('div', { class: 'panel' }, 'You have not been added to any workspace yet. Ask your administrator.'))); return; }
-  const remembered = (() => { try { return localStorage.getItem('ip_ws'); } catch { return null; } })();
+  const remembered = (() => { try { return localStorage.getItem('sl_ws'); } catch { return null; } })();
   S.wsId = S.workspaces.find((w) => w.id === remembered)?.id || S.workspaces[0].id;
   await loadWorkspace();
 }
 async function loadWorkspace() {
   S.me = await api.call('me', S.wsId);
   S.icps = await api.call('listIcps', S.wsId);
-  try { localStorage.setItem('ip_ws', S.wsId); } catch {}
+  try { localStorage.setItem('sl_ws', S.wsId); } catch {}
   S.selected = { companies: new Set(), contacts: new Set(), prospects: new Set() };
   await render();
 }
@@ -146,7 +146,7 @@ function renderLogin(msg) {
       e.preventDefault();
       try { const r = await api.login(email.value, pw.value); S.user = r.user; S.server = r.server; await enter(); } catch (x) { err.hidden = false; err.textContent = x.message; }
     },
-  }, h('div', { class: 'brand' }, h('span', {}, 'InfuseOS'), h('h1', {}, 'Prospecting')), err,
+  }, h('div', { class: 'brand' }, h('span', {}, 'Fractional Impact'), h('h1', {}, 'SOAR Lead Gen')), err,
   h('label', { class: 'field' }, 'Email', email), h('label', { class: 'field' }, 'Password', pw), h('button', { class: 'btn primary', type: 'submit' }, 'Sign in'))));
 }
 function renderPasswordChange() {
@@ -171,7 +171,7 @@ async function render() {
     h('label', { class: 'field' }, 'Workspace', wsSel),
     h('div', {}, h('b', {}, S.user.name), h('br'), `Role here: ${S.me.role}`),
     api.mode === 'preview' ? api.userSwitcher(async () => { S.user = (await api.session()).user; S.workspaces = await api.call('listWorkspaces'); if (!S.workspaces.some((w) => w.id === S.wsId)) S.wsId = S.workspaces[0].id; closeDrawer(); await loadWorkspace(); }) : h('button', { class: 'btn small', onclick: async () => { await api.logout(); renderLogin(); } }, 'Sign out'));
-  const rail = h('aside', { class: 'rail' }, h('div', { class: 'brand' }, h('span', {}, 'InfuseOS'), h('b', {}, 'Prospecting')), nav, foot);
+  const rail = h('aside', { class: 'rail' }, h('div', { class: 'brand' }, h('span', {}, 'Fractional Impact'), h('b', {}, 'SOAR Lead Gen')), nav, foot);
   const main = h('main', { class: 'main', id: 'main' });
   if (api.mode === 'preview') put(main, h('div', { class: 'banner' }, h('b', {}, 'Preview. '), 'All records are synthetic, enrichment runs on a simulated provider, and CRM sync is simulated. Nothing here contacts anyone or spends money. Use the "Viewing as" menu to see each role’s permissions.'));
   $root().replaceChildren(h('div', { class: 'shell' }, rail, main));
@@ -754,7 +754,7 @@ async function downloadExport(id) {
 function approveBatchModal(b) {
   const confirm = h('input', { id: 'crm-confirm', placeholder: `SYNC ${b.items.length}` });
   modal(`Review ${b.mode} CRM batch`, h('div', { class: 'stack' },
-    h('div', { class: 'callout ' + (b.mode === 'live' ? 'warn' : '') }, b.mode === 'live' ? `This will write ${b.items.length} contact(s) into GoHighLevel location ${b.locationId}. Suppression is re-checked for each record at push time, and contacts with DND in GoHighLevel are skipped and added to your suppression list.` : 'Simulated: no data leaves InfuseOS.'),
+    h('div', { class: 'callout ' + (b.mode === 'live' ? 'warn' : '') }, b.mode === 'live' ? `This will write ${b.items.length} contact(s) into GoHighLevel location ${b.locationId}. Suppression is re-checked for each record at push time, and contacts with DND in GoHighLevel are skipped and added to your suppression list.` : 'Simulated: no data leaves SOAR Lead Gen.'),
     h('div', { class: 'table-wrap' }, h('table', {}, h('tr', {}, h('th', {}, 'Record'), h('th', {}, 'Planned action')), b.dryRun.map((x) => h('tr', {}, h('td', {}, x.name), h('td', { class: 'small' }, x.action))))),
     b.excluded.length ? h('p', { class: 'small muted', style: 'margin:0' }, `Excluded: ${b.excluded.map((x) => `${x.name || x.id} (${x.reason})`).join('; ')}`) : null,
     b.mode === 'live' ? h('label', { class: 'field' }, `Type SYNC ${b.items.length} to approve`, confirm) : null),

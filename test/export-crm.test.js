@@ -17,8 +17,8 @@ test('only approved prospects export; prospector exports need someone else to ap
   const rows = parseCsv(out.csv).records;
   assert.equal(rows.length, 1);
   assert.equal(rows[0].Email, 'renee@lonestarlegacy.example');
-  assert.equal(rows[0].Source, 'InfuseOS Prospecting');
-  assert.match(rows[0].Tags, /infuse-prospect/);
+  assert.equal(rows[0].Source, 'SOAR Lead Gen');
+  assert.match(rows[0].Tags, /soar-lead/);
   assert.match(rows[0]['Data Provenance'], /Synthetic/);
   assert.equal(out.manifest.synthetic, true);
   assert.equal(out.manifest.sha256.length, 64);
@@ -98,7 +98,7 @@ test('live CRM: blocked by server flag; requires location, token, second person 
   assert.ok(calls.every((c) => c.headers.Authorization === 'Bearer pit-secret-token-abc' && c.headers.Version === 'v3'));
   const up = calls.find((c) => c.url.includes('/contacts/upsert'));
   assert.equal(up.body.locationId, 'LOC123');
-  assert.deepEqual(up.body.tags.slice(0, 1), ['infuse-prospect']);
+  assert.deepEqual(up.body.tags.slice(0, 1), ['soar-lead']);
   const g = await t.P.getProspect(o, t.ws, p.id);
   assert.equal(g.prospect.crm.remoteId, 'ghl_123');
   assert.equal(g.prospect.stage, 'in_crm');

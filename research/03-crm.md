@@ -1,4 +1,4 @@
-# 03 — CRM Integrations & Pipeline Ops (InfuseOS Prospecting)
+# 03 — CRM Integrations & Pipeline Ops (SOAR Lead Gen)
 
 Researched 2026-10-26 against current official docs. Legend:
 - **[C] CONFIRMED** = read on an official vendor page cited inline (fetched 2026-10-26).
@@ -106,7 +106,7 @@ All endpoints take a Sub-Account token or PIT.
 - `model` is `contact` | `opportunity`.
 - `fieldKey` is server-assigned, shaped `contact.<name>` (example `contact.pincode`). [A] The exact slug rule is undocumented, so always read back `id`/`fieldKey` after creation and store the mapping.
 
-**Source field:** `source` is free text [C]. We set `"InfuseOS Prospecting"`.
+**Source field:** `source` is free text [C]. We set `"SOAR Lead Gen"`.
 
 ### 1.4 Duplicate handling
 - **Location setting** [C] (https://help.gohighlevel.com/support/solutions/articles/48001181714-allow-duplicate-contacts-contact-deduplication-preferences-):
@@ -176,7 +176,7 @@ Source [C]: https://www.gohighlevel.com/terms-of-service
   - `POST /crm/v3/objects/contacts/batch/upsert` with `idProperty: "email"` (or a custom unique property). Limit "100 records at a time".
   - "Partial upserts are not supported when using `email` as the `idProperty`".
   - Companies: `POST /crm/v3/objects/companies/batch/upsert`, scope `crm.objects.companies.write` [C] (https://developers.hubspot.com/docs/api-reference/legacy/crm/objects/companies/batch/upsert-companies.md).
-  - [A] `domain` is **not** a unique property by default, so it can't serve as `idProperty`. Create a custom unique property (e.g., `infuse_company_key`) or search by domain first.
+  - [A] `domain` is **not** a unique property by default, so it can't serve as `idProperty`. Create a custom unique property (e.g., `soar_company_key`) or search by domain first.
 - **Associations [C]:** pass `associations[]` on create with `to.id` and `types[{associationCategory: "HUBSPOT_DEFINED", associationTypeId}]` (contact→company 279 per example). For batch, use the Associations v4 batch API [A].
 - **Rate limits [C]** (https://developers.hubspot.com/docs/developer-tooling/platform/usage-guidelines.md), for privately distributed apps:
 
@@ -199,7 +199,7 @@ Auth is OAuth 2.0 via a Connected App (or the newer External Client App) [A]. Fo
 
 Upsert uses an **External ID** field: `PATCH /services/data/vXX.X/sobjects/{Object}/{ExternalIdField}/{value}` [C]. It creates the record if none matches and updates it if exactly one matches. Multiple matches return **300** and nothing is written. The body must not include `Id` or the external-ID field. Source: https://developer.salesforce.com/docs/atlas.en-us.238.0.api_rest.meta/api/resources_sobject_upsert_patch.htm
 
-We'd create `InfuseOS_Prospect_Id__c` (External ID, unique) on Lead/Contact, and use Composite/Bulk API 2.0 for volume [A]. For Everhart, coordinate with compliance (Steven) before any write.
+We'd create `SOAR_Prospect_Id__c` (External ID, unique) on Lead/Contact, and use Composite/Bulk API 2.0 for volume [A]. For Everhart, coordinate with compliance (Steven) before any write.
 
 ---
 
@@ -247,7 +247,7 @@ Avoid an **agency-level PIT** for this purpose. Its reach over sub-accounts is u
 ### 3A.4 Recommendation: where FI's own prospects should live
 - **Put FI prospects in Fractional Impact's own dedicated sub-account**, e.g. "Fractional Impact (Internal / BD)". This is the location FI itself uses for its marketing and sales. Never use a client sub-account. Do not create contacts at the agency level (agency view has no contact CRM; contacts live in locations [A, by GHL design]).
 - If FI's existing own sub-account already holds customers and newsletter subscribers with active workflows, choose one of:
-  - (a) **Same sub-account (recommended default):** one CRM view of the whole relationship, and duplicate search catches existing clients/subscribers before a prospect push. Guard with the tag `infuse-prospect` and keep prospects out of broad "new contact" workflow triggers (filter triggers on that tag).
+  - (a) **Same sub-account (recommended default):** one CRM view of the whole relationship, and duplicate search catches existing clients/subscribers before a prospect push. Guard with the tag `soar-lead` and keep prospects out of broad "new contact" workflow triggers (filter triggers on that tag).
   - (b) **Separate "FI – Prospecting" sub-account:** use this only if workflows can't be isolated, or if prospect volume would clutter FI's main CRM. Costs: no cross-check against existing clients unless we also read FI's main location (a second PIT, read-only), and possible sub-account fees on the plan [A].
 - Do not use the LawFirmCMO white-label location for FI's own prospects. Keep each channel's data in its own location; if LawFirmCMO prospecting is wanted later, give it its own PIT and config.
 - Whichever location is chosen, its Location ID is the single allowlisted `GHL_LOCATION_ID` in the adapter.
@@ -260,7 +260,7 @@ Goal: write contacts/opportunities into **Fractional Impact's own location**, wi
 
 1. **Identify the location.** In Agency view → Sub-Accounts, open Fractional Impact's own sub-account. Copy its **Location ID** (Settings → Business Profile; also in the URL `/location/<id>/`). Store it as `GHL_LOCATION_ID`. Hard-code an allowlist of exactly this ID in the adapter config.
 2. **Enable PITs** if they're hidden: Agency → Labs → Private Integrations [C: may require Labs].
-3. **Create the token INSIDE the sub-account, not at agency level.** Switch into Fractional Impact's sub-account → Settings → Private Integrations → "Create new Integration". Name it `InfuseOS Prospecting – <date>`.
+3. **Create the token INSIDE the sub-account, not at agency level.** Switch into Fractional Impact's sub-account → Settings → Private Integrations → "Create new Integration". Name it `SOAR Lead Gen – <date>`.
    - [C] Sub-account PITs exist; up to 20 per sub-account.
    - [A] A sub-account PIT is scoped to that location only. Verify by calling `GET /contacts/search/duplicate?locationId=<a client location>` and expecting 401/403.
 4. **Select only these scopes** (all Sub-Account type [C], https://marketplace.gohighlevel.com/docs/Authorization/Scopes):
@@ -278,7 +278,7 @@ Goal: write contacts/opportunities into **Fractional Impact's own location**, wi
 8. **Location setting:** in the sub-account, set Contact Duplication Preferences to **Allow Duplicate = OFF**, primary **Email**, secondary **Phone** [C setting exists; values are our choice].
 9. **Bootstrap fields/pipeline (one-time, human-run):**
    - Create the custom fields in Section 6.
-   - Create pipeline "InfuseOS Prospecting" with stages *Approved → Contacted → Engaged → Meeting Booked → Disqualified*.
+   - Create pipeline "SOAR Lead Gen" with stages *Approved → Contacted → Engaged → Meeting Booked → Disqualified*.
    - Record `pipelineId` and stage IDs in config.
 10. **Smoke test** with one internal test contact and verify the `new` flag, tags, fields, and DND. Then verify a client location ID is rejected (step 3).
 11. **Adapter guard:** every request asserts `locationId == GHL_LOCATION_ID` before sending. Any other ID throws.
@@ -303,7 +303,7 @@ GHL import facts [C] (https://help.gohighlevel.com/support/solutions/articles/15
 **File conventions:**
 - UTF-8, comma-delimited, RFC 4180 quoting.
 - One row per approved prospect, deduplicated by lower(email) within the file.
-- Filename: `infuse_ghl_<locationSlug>_<YYYYMMDD-HHMM>_<batchId>.csv`.
+- Filename: `soar_ghl_<locationSlug>_<YYYYMMDD-HHMM>_<batchId>.csv`.
 - A companion `..._manifest.json` holds row count, approver, approval timestamp, suppression-check timestamp, and file SHA-256.
 
 | CSV header | GHL mapping | Rule |
@@ -315,18 +315,18 @@ GHL import facts [C] (https://help.gohighlevel.com/support/solutions/articles/15
 | Company Name | companyName | |
 | Website | website | https URL |
 | Address / City / State / Postal Code / Country | address1/city/state/postalCode/country | country ISO-2 |
-| Source | source | constant `InfuseOS Prospecting` |
-| Tags | tags | e.g. `infuse-prospect,icp-law-firm,batch-<id>` [A column format] |
+| Source | source | constant `SOAR Lead Gen` |
+| Tags | tags | e.g. `soar-lead,icp-law-firm,batch-<id>` [A column format] |
 | DND | dnd | `true` for every row where SMS/call consent is absent (applies all channels [C]); omit column if you want email workflows to run |
 | Job Title | custom `contact.job_title` | |
 | LinkedIn URL | custom `contact.linkedin_url` | |
 | Industry / Segment | custom `contact.icp_segment` | SINGLE_OPTIONS |
-| Fit Score | custom `contact.infuse_fit_score` | NUMERICAL 0-100 |
-| Prospect ID | custom `contact.infuse_prospect_id` | our UUID (idempotency) |
-| Data Source + Lawful Basis | custom `contact.infuse_provenance` | e.g. `public-website; legitimate-interest B2B` |
-| Approved By / Approved At | custom `contact.infuse_approved_by`, `contact.infuse_approved_at` | DATE |
+| Fit Score | custom `contact.soar_fit_score` | NUMERICAL 0-100 |
+| Prospect ID | custom `contact.soar_prospect_id` | our UUID (idempotency) |
+| Data Source + Lawful Basis | custom `contact.soar_provenance` | e.g. `public-website; legitimate-interest B2B` |
+| Approved By / Approved At | custom `contact.soar_approved_by`, `contact.soar_approved_at` | DATE |
 | Note | note | ≤5000 chars: research summary |
-| Pipeline / Stage / Opportunity Name / Status / Lead Value | opportunity | `InfuseOS Prospecting` / `Approved` / `<Company> – <Name>` / `open` / blank |
+| Pipeline / Stage / Opportunity Name / Status / Lead Value | opportunity | `SOAR Lead Gen` / `Approved` / `<Company> – <Name>` / `open` / blank |
 
 **DND trade-off:** the CSV DND column is all-or-nothing [C]. Choose per batch:
 - (a) Include DND=true. This is the safest option, but blocks GHL email too.
@@ -338,10 +338,10 @@ Default to (b) for email-outreach campaigns and (a) for "CRM record only".
 
 ## 6. GHL adapter design (Phase 2, behind approval gate)
 
-**Sync direction:** one-way push (InfuseOS → GHL) for contacts, notes, and opportunities. Optional read-back of DND/unsubscribe only (GHL → InfuseOS suppression list). We never pull or overwrite other GHL data.
+**Sync direction:** one-way push (SOAR Lead Gen → GHL) for contacts, notes, and opportunities. Optional read-back of DND/unsubscribe only (GHL → SOAR Lead Gen suppression list). We never pull or overwrite other GHL data.
 
 **Flow per approved batch:**
-1. A human approves the batch in InfuseOS (records approver, timestamp, and a dry-run diff). Writes are impossible without an `approval_id`.
+1. A human approves the batch in SOAR Lead Gen (records approver, timestamp, and a dry-run diff). Writes are impossible without an `approval_id`.
 2. **Suppression pre-check (local):** drop any prospect on the global suppression list (unsubscribed, bounced, DND read-back, do-not-contact domains, existing clients). **Suppressed records are never pushed**, and they are logged as `skipped_suppressed`.
 3. **Remote check:** `GET /contacts/search/duplicate?locationId&email[&number]`.
    - If found and `dnd==true` or any `dndSettings.*.status in (active, permanent)` → add to local suppression, skip, log `skipped_remote_dnd`.
@@ -355,7 +355,7 @@ Default to (b) for email-outreach campaigns and (a) for "CRM record only".
 
 **Field mapping (prospect → GHL):**
 
-| InfuseOS prospect field | GHL target | Type / notes |
+| SOAR Lead Gen prospect field | GHL target | Type / notes |
 |---|---|---|
 | first_name / last_name | `firstName` / `lastName` | |
 | email (work) | `email` | primary match key |
@@ -367,11 +367,11 @@ Default to (b) for email-outreach campaigns and (a) for "CRM record only".
 | title | custom `contact.job_title` (TEXT) | |
 | linkedin_url | custom `contact.linkedin_url` (TEXT) | |
 | icp_segment (law / RIA / real estate) | custom `contact.icp_segment` (SINGLE_OPTIONS) + tag `icp-<segment>` | |
-| fit_score | custom `contact.infuse_fit_score` (NUMERICAL) | |
-| prospect_id | custom `contact.infuse_prospect_id` (TEXT) | idempotency / back-reference |
-| provenance + lawful_basis | custom `contact.infuse_provenance` (LARGE_TEXT) | compliance |
-| approved_by / approved_at | custom `contact.infuse_approved_by` (TEXT) / `contact.infuse_approved_at` (DATE) | |
-| campaign / batch_id | tags `infuse-prospect`, `batch-<id>`, `campaign-<slug>` | via Add Tags for existing contacts |
+| fit_score | custom `contact.soar_fit_score` (NUMERICAL) | |
+| prospect_id | custom `contact.soar_prospect_id` (TEXT) | idempotency / back-reference |
+| provenance + lawful_basis | custom `contact.soar_provenance` (LARGE_TEXT) | compliance |
+| approved_by / approved_at | custom `contact.soar_approved_by` (TEXT) / `contact.soar_approved_at` (DATE) | |
+| campaign / batch_id | tags `soar-lead`, `batch-<id>`, `campaign-<slug>` | via Add Tags for existing contacts |
 | research_summary | note (`POST /contacts/{id}/notes`) | |
 | owner (FI user) | `assignedTo` (GHL user ID) | resolved via users list [A path `GET /users/?locationId=`] and cached |
 | consent flags | `dndSettings.sms/call/whatsApp = active` unless consent; `email` inactive unless suppressed | |
@@ -385,7 +385,7 @@ Custom field keys shown are **target names**. Real `fieldKey`s are server-assign
 - Location set to Allow Duplicate OFF, Email primary, Phone secondary.
 - Always duplicate-search first, then upsert, with `createNewIfDuplicateAllowed=false`.
 - Dedupe within each batch by lowercase email.
-- Our `infuse_prospect_id` custom field plus the local `ghl_contact_id` map gives idempotent re-runs.
+- Our `soar_prospect_id` custom field plus the local `ghl_contact_id` map gives idempotent re-runs.
 - If email matches one contact and phone matches another, GHL updates the primary-key match [C]. Flag it for human review and omit `phone` from the payload in that case.
 
 **Ownership:** a default `assignedTo` comes from config (Tracie's GHL user ID). Per-batch overrides happen in the approval UI. Never reassign an existing contact's owner. If an existing contact has `assignedTo` set, omit `assignedTo` from the upsert.
@@ -394,7 +394,7 @@ Custom field keys shown are **target names**. Real `fieldKey`s are server-assign
 - Never push suppressed records.
 - Set SMS/Call DND by default for cold prospects.
 - If a remote contact is DND, ingest it into local suppression.
-- Unsubscribes captured in InfuseOS or in email tools are pushed as `dndSettings.email.status = active` **only for contacts already in GHL** (updating DND is allowed; creating new contacts just to mark DND is not).
+- Unsubscribes captured in SOAR Lead Gen or in email tools are pushed as `dndSettings.email.status = active` **only for contacts already in GHL** (updating DND is allowed; creating new contacts just to mark DND is not).
 - DND read-back runs as a pre-push check plus a nightly reconcile of synced contacts via duplicate search, or event-driven via a GHL Workflow outbound webhook [A] or a Marketplace app `ContactDndUpdate` [C] in Phase 3.
 
 **API limit handling:**

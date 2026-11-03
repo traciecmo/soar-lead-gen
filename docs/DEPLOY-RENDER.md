@@ -2,9 +2,9 @@
 
 You need: a GitHub account, a Render account, and this code in a **private** GitHub repository.
 
-1. **Put the code on GitHub.** Create a private repo (e.g. `fractional-impact/infuseos-prospecting`) and upload the contents of this folder, or ask Claude to push it for you once the repo exists. `data/`, `node_modules/` and `preview/` are git-ignored and must not be uploaded.
+1. **Put the code on GitHub.** Create a private repo (e.g. `fractional-impact/soar-lead-gen`) and upload the contents of this folder, or ask Claude to push it for you once the repo exists. `data/`, `node_modules/` and `preview/` are git-ignored and must not be uploaded.
 2. **Create the service.** In Render: **New → Blueprint**, connect the repo. Render reads `render.yaml` and proposes one web service on the Starter plan (~$7/month) with a 1 GB disk at `/var/data`. Click **Apply**.
-3. **Wait for the first deploy.** The health check at `/healthz` turns green when it's up. Render gives you an `https://infuseos-prospecting-xxxx.onrender.com` address; add your own domain later under Settings → Custom Domains if you want (e.g. `prospecting.fractionalimpact.co`).
+3. **Wait for the first deploy.** The health check at `/healthz` turns green when it's up. Render gives you an `https://soar-lead-gen-xxxx.onrender.com` address; add your own domain later under Settings → Custom Domains if you want (e.g. `prospecting.fractionalimpact.co`).
 4. **Create your owner account.** In the service, open **Shell** and run:
    ```
    node scripts/create-owner.js "Fractional Impact" you@fractionalimpact.co "Tracie Jones"

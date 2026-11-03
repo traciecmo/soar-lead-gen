@@ -1,4 +1,4 @@
-# 04 — Privacy, Security & Data Governance: InfuseOS Prospecting
+# 04 — Privacy, Security & Data Governance: SOAR Lead Gen
 
 **Owner:** Privacy, Security & Data Governance agent
 **Prepared:** 2026-10-26
@@ -35,11 +35,11 @@ Some sources could not be fetched because of allowlist or robots blocks: Texas s
 - **Penalties** run up to **$53,088 per email** (figure as of the FTC's Jan 2024 update; it is adjusted annually).
 - **Liability is shared.** The advertised company and the sender can both be liable, and a company cannot contract the obligation away.
 
-**Implications for InfuseOS**
+**Implications for SOAR Lead Gen**
 - Draft-only does not remove obligations. The user still sends the email, so the drafts must make compliance easy:
   - The template footer must include a postal address and opt-out language.
   - Opt-outs must be captured back into suppression quickly, well inside 10 business days. Target: same day.
-- If later versions send email through the platform, the tenant *and* InfuseOS may both be exposed. **[COUNSEL]**
+- If later versions send email through the platform, the tenant *and* SOAR Lead Gen may both be exposed. **[COUNSEL]**
 
 ### 2. TCPA / FCC and the FTC Telemarketing Sales Rule: calls and texts
 
@@ -114,7 +114,7 @@ Some sources could not be fetched because of allowlist or robots blocks: Texas s
 
 **Analysis (ASSUMED, [COUNSEL])**
 - **Fractional Impact using the data for its own prospecting**, without selling it, probably does not *derive revenue from* processing or transferring that data. It would then fall outside the thresholds even though it holds indirectly collected data. However, "revenue from processing" could be read broadly.
-- **A future multi-tenant InfuseOS** that *supplies* contact data to tenants (a shared enrichment database) could plausibly meet the 50,000-individual test. Tenants that import *their own* data, processed by InfuseOS on their instructions, point toward the **service-provider exclusion**. That only holds if InfuseOS has contracts saying so and does not pool tenant data.
+- **A future multi-tenant SOAR Lead Gen** that *supplies* contact data to tenants (a shared enrichment database) could plausibly meet the 50,000-individual test. Tenants that import *their own* data, processed by SOAR Lead Gen on their instructions, point toward the **service-provider exclusion**. That only holds if SOAR Lead Gen has contracts saying so and does not pool tenant data.
 - **Design decision: no cross-tenant data pooling and no "network" database without counsel sign-off.**
 
 #### 3c. Texas telemarketing, Bus. & Com. Code ch. 302 (registration) and ch. 304 (Texas no-call)
@@ -163,8 +163,8 @@ Some sources could not be fetched because of allowlist or robots blocks: Texas s
   - 45 days to respond to know, delete and correct requests, extendable by 45 days (Civ. Code §1798.130).
   - Opt-out of sale or sharing honored within 15 business days (11 CCR §7026).
 - **Fractional Impact today is likely *below* CCPA thresholds.** However:
-  - A multi-tenant InfuseOS could cross 100,000 consumers.
-  - Tenants (e.g., larger RIAs) may be covered "businesses" that need InfuseOS to act as their **service provider**, which requires CCPA §7051 contract terms.
+  - A multi-tenant SOAR Lead Gen could cross 100,000 consumers.
+  - Tenants (e.g., larger RIAs) may be covered "businesses" that need SOAR Lead Gen to act as their **service provider**, which requires CCPA §7051 contract terms.
   - **Build CCPA-grade rights workflows now. [COUNSEL]**
 
 #### 4b. Delete Act (SB 362) and DROP
@@ -186,8 +186,8 @@ Some sources could not be fetched because of allowlist or robots blocks: Texas s
 
 **Analysis (ASSUMED, [COUNSEL])**
 - **Fractional Impact using data internally:** it does not *sell* the data, so it is likely **not** a Delete Act data broker.
-- **A SaaS where tenants import their own data:** InfuseOS processes for the tenant and does not sell, so it is likely not a broker. The tenant collected the data, so the tenant decides.
-- **InfuseOS becomes a likely broker if it:**
+- **A SaaS where tenants import their own data:** SOAR Lead Gen processes for the tenant and does not sell, so it is likely not a broker. The tenant collected the data, so the tenant decides.
+- **SOAR Lead Gen becomes a likely broker if it:**
   - provides or licenses its own contact database to tenants for value; or
   - lets tenant A's data enrich tenant B.
 - **Even when not a broker,** consider *voluntarily* screening against DROP-sourced deletion lists. That is only possible if registered; non-brokers cannot access DROP. Track this as a roadmap question.
@@ -205,7 +205,7 @@ Some sources could not be fetched because of allowlist or robots blocks: Texas s
 | Vermont | Comprehensive law status: verify | **Yes:** SOS registry under 9 V.S.A. §2430/2446, covering those who "sell or license" brokered PI. Due January 1–31 (CONFIRMED, https://sos.vermont.gov/corporations/other-services/data-brokers/) |
 | Other comprehensive-law states (e.g., Utah, Iowa, Tennessee, Montana, Delaware, NJ, NH, etc.) | Mostly yes (ASSUMED). **Verify each, especially NJ and Delaware** | Generally no |
 
-**Takeaway:** California is the outlier. Treat California records as carrying full rights. The registries (CA, TX, OR, VT) only matter if InfuseOS *sells or licenses* data.
+**Takeaway:** California is the outlier. Treat California records as carrying full rights. The registries (CA, TX, OR, VT) only matter if SOAR Lead Gen *sells or licenses* data.
 
 ### 6. GDPR / UK GDPR / PECR (if EU or UK contacts appear)
 
@@ -231,9 +231,9 @@ Some sources could not be fetched because of allowlist or robots blocks: Texas s
 - **Law firms (CONFIRMED in substance):** ABA Model Rule 7.3 governs **lawyers** soliciting prospective **clients** for legal services, including live person-to-person contact for pecuniary gain. (ABA, https://www.americanbar.org/news/abanews/aba-news-archives/2022/04/aba-issues-guidance-on-live-person-lawyer-solicitation/)
   - It does not restrict a *non-lawyer vendor* soliciting lawyers.
   - Caveat (ASSUMED): the fractional-CMO's **deliverables** to law-firm clients must comply with Rules 7.1–7.3 and the Texas Disciplinary Rules (Part VII).
-  - If InfuseOS ever drafts outreach *for a law firm to prospective clients*, the 7.3 limits apply to that use. **[COUNSEL]**
+  - If SOAR Lead Gen ever drafts outreach *for a law firm to prospective clients*, the 7.3 limits apply to that use. **[COUNSEL]**
 - **Financial advisers (ASSUMED):** no rule restricts *receiving* vendor outreach.
-  - SEC Marketing Rule (206(4)-1) and FINRA 2210 govern the adviser's or broker's *own* communications. They matter only if InfuseOS drafts content for an RIA to send to *its* prospects.
+  - SEC Marketing Rule (206(4)-1) and FINRA 2210 govern the adviser's or broker's *own* communications. They matter only if SOAR Lead Gen drafts content for an RIA to send to *its* prospects.
   - RIA tenants may also be GLBA "financial institutions." Treat any client (not prospect) data they upload as GLBA-sensitive and out of scope for the MVP.
 
 ### 8. Recruitment use (marketing executives)
@@ -256,7 +256,7 @@ Some sources could not be fetched because of allowlist or robots blocks: Texas s
   - national origin;
   - marital or family status.
 - Education may be stored as *degree and institution only, without dates*.
-- **FCRA risk arises if InfuseOS (a third party) provides tenants with assembled reports used to decide eligibility for employment, including independent-contractor engagements.**
+- **FCRA risk arises if SOAR Lead Gen (a third party) provides tenants with assembled reports used to decide eligibility for employment, including independent-contractor engagements.**
   - Courts and the FTC have applied FCRA to some contractor contexts.
   - The MVP must not offer candidate scoring, "fit" or "risk" assessments, criminal, credit or litigation lookups, or social-media vetting for hiring.
   - The recruit pipeline should be a contact-and-notes tool only.
@@ -343,7 +343,7 @@ Severity: **MUST** = MVP blocker. **SHOULD** = MVP target. **LATER** = before mu
    - enrichment;
    - CSV import (pre-flight report).
 6. **SLA:** opt-outs entered or ingested reach suppression **within 1 business day**, well inside the 10-business-day limits under CAN-SPAM and FCC 24-24. Show a banner if an opt-out is pending for more than 2 business days.
-7. **Cross-tenant:** no shared suppression in the MVP. **LATER:** an optional platform-wide "global do-not-contact" for requests addressed to InfuseOS itself. **[COUNSEL]**
+7. **Cross-tenant:** no shared suppression in the MVP. **LATER:** an optional platform-wide "global do-not-contact" for requests addressed to SOAR Lead Gen itself. **[COUNSEL]**
 
 ### B3. Data subject request (DSR) workflow (MUST: log and manual fulfilment; SHOULD: tooling)
 
@@ -436,7 +436,7 @@ Retention runs as a nightly job. A purge report is written to the audit log, and
 - **Secrets** live in a vault. Provider API keys are stored per tenant and never shown in the UI after save.
 - **LLM drafting:** send the minimum fields to the model. Do not send notes marked sensitive. Use a provider with no training on inputs and a zero/limited retention agreement. **[COUNSEL/vendor review]**
 - **Backups:** encrypted, with TTL ≤35 days so deletions propagate.
-- **Incident response runbook** includes Texas AG notice (30 days, 250+ Texans) and other state clocks, a vendor DPA list and annual review. If InfuseOS ever becomes a ch. 509 data broker, it must adopt a written security program meeting §509.007.
+- **Incident response runbook** includes Texas AG notice (30 days, 250+ Texans) and other state clocks, a vendor DPA list and annual review. If SOAR Lead Gen ever becomes a ch. 509 data broker, it must adopt a written security program meeting §509.007.
 - **Logging and monitoring:** anomalous export volume alerts.
 
 ### B9. Jurisdiction gating (MUST)
@@ -469,14 +469,14 @@ Retention runs as a nightly job. A purge report is written to the audit log, and
 
 1. Texas ch. 509 as amended by SB 2121: does internal-only prospecting use, or tenant-instructed SaaS processing, fall within the thresholds or the service-provider exclusion?
 2. Texas ch. 302: does any planned outbound calling or texting require SOS registration and the $10,000 security? Do §302.059 or §302.061 apply?
-3. Delete Act: confirm InfuseOS is not a "data broker" under each contemplated tenant and data-supply model.
+3. Delete Act: confirm SOAR Lead Gen is not a "data broker" under each contemplated tenant and data-supply model.
 4. CCPA: Fractional Impact's own status, and the service-provider contract terms for tenants.
 5. TCPA: the treatment of business-used mobile numbers and any future AI-voice feature. Prepare for the revoke-all rule (January 31, 2027).
 6. GDPR, UK GDPR and PECR: LIA template, Art. 14 template, transfer mechanism.
-7. FCRA: confirm the recruit pipeline design does not make InfuseOS a CRA.
+7. FCRA: confirm the recruit pipeline design does not make SOAR Lead Gen a CRA.
 8. Data provider licenses: export, retention and tenant-sharing terms.
 9. Final privacy notice, email footer and retention periods.
-10. Law-firm and RIA tenant use: Rule 7.3 and Texas Part VII, SEC Marketing Rule and FINRA 2210 if InfuseOS drafts *their* client-facing outreach.
+10. Law-firm and RIA tenant use: Rule 7.3 and Texas Part VII, SEC Marketing Rule and FINRA 2210 if SOAR Lead Gen drafts *their* client-facing outreach.
 
 ---
 

@@ -1,4 +1,4 @@
-// InfuseOS Prospecting — service layer. Every operation takes a ctx ({ user }) and a workspaceId and
+// SOAR Lead Gen — service layer. Every operation takes a ctx ({ user }) and a workspaceId and
 // enforces org membership, workspace role and record ownership here, server-side. The HTTP layer and the
 // browser preview both call these methods; neither can bypass them.
 import {
@@ -1490,7 +1490,7 @@ export class Platform {
     const { rows, excluded } = await this.#exportRows(ws, ex.prospectIds, settings);
     const out = buildGhlCsv(rows, { dndMode: settings.crm.dndMode, batchId: ex.id.slice(-8) });
     const stamp = this.now().replace(/[-:]/g, '').slice(0, 13);
-    const filename = `infuse_ghl_${slugify(ws.name)}_${stamp}_${ex.id.slice(-6)}.csv`;
+    const filename = `soar_ghl_${slugify(ws.name)}_${stamp}_${ex.id.slice(-6)}.csv`;
     const manifest = { exportId: ex.id, workspace: ws.name, rows: out.rowCount, excludedAtGeneration: excluded, approvedBy: ex.approvedBy, generatedAt: this.now(), suppressionCheckedAt: this.now(), sha256: out.sha256, columns: out.headers, synthetic: rows.some((r) => r.synthetic) };
     await this.store.update('exports', ex.id, { status: 'downloaded', downloads: (ex.downloads || 0) + 1, lastDownloadAt: this.now(), manifest });
     for (const r of rows) await this.#activity(ctx, ws.id, r.prospect.id, 'export', 'Included in GoHighLevel CSV export');
@@ -1531,7 +1531,7 @@ export class Platform {
       items.push({ id: r.prospect.id, name: r.contact?.fields?.fullName?.value || r.company?.fields?.name?.value });
     }
     if (!items.length) throw new AppError(422, 'nothing_to_sync', 'No approved, unsuppressed records to sync.', { excluded });
-    const b = { id: uid('cb_'), workspaceId: ws.id, provider: 'ghl', mode: live ? 'live' : 'simulated', locationId: settings.crm.locationId || null, items, excluded, status: 'pending_approval', requestedBy: ctx.user.id, requestedByName: ctx.user.name, createdAt: this.now(), dryRun: items.map((i) => ({ ...i, action: 'upsert contact (match by email, then phone); add note; tags infuse-prospect' })) };
+    const b = { id: uid('cb_'), workspaceId: ws.id, provider: 'ghl', mode: live ? 'live' : 'simulated', locationId: settings.crm.locationId || null, items, excluded, status: 'pending_approval', requestedBy: ctx.user.id, requestedByName: ctx.user.name, createdAt: this.now(), dryRun: items.map((i) => ({ ...i, action: 'upsert contact (match by email, then phone); add note; tags soar-lead' })) };
     await this.store.insert('crm_batches', b);
     await this.audit(ctx, 'crm.sync_requested', { workspaceId: ws.id, targetType: 'crm_batch', targetId: b.id, details: { mode: b.mode, items: items.length } });
     return b;
@@ -1585,9 +1585,9 @@ export class Platform {
       lastName: r.contact?.fields?.lastName?.value || String(r.contact?.fields?.fullName?.value || '').split(' ').slice(1).join(' ') || undefined,
       email: f(r.contact, 'email'), phone: f(r.contact, 'phone'), companyName: r.company?.fields?.name?.value, website: r.company?.fields?.website?.value,
       city: r.contact?.fields?.city?.value || r.company?.fields?.city?.value, state: r.contact?.fields?.state?.value || r.company?.fields?.state?.value,
-      tags: ['infuse-prospect', `icp-${slugify(r.prospect.icpName)}`],
+      tags: ['soar-lead', `icp-${slugify(r.prospect.icpName)}`],
     };
-    const note = `Added from InfuseOS Prospecting. Profile: ${r.prospect.icpName}. Sources: ${r.provenance}. Approved by ${r.approvedByName || 'reviewer'}.`;
+    const note = `Added from SOAR Lead Gen. Profile: ${r.prospect.icpName}. Sources: ${r.provenance}. Approved by ${r.approvedByName || 'reviewer'}.`;
     let res;
     if (live) {
       const token = await this.#secret(ws.id, 'ghl');

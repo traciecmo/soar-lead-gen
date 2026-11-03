@@ -6,7 +6,7 @@ import { seed, USERS } from '../src/core/seed.js';
 import { hashPassword, generatePassword } from '../src/server/security.js';
 
 const { store, platform } = bootstrap(process.env);
-if ((await store.count('orgs', {})) > 0) { console.log('Database already has data. Delete data/infuse-prospect.db to reseed.'); process.exit(0); }
+if ((await store.count('orgs', {})) > 0) { console.log('Database already has data. Delete data/soar-lead-gen.db to reseed.'); process.exit(0); }
 const passwords = {};
 await seed(platform, { passwordHashFor: (u) => hashPassword((passwords[u.email] = generatePassword())) });
 const path = 'data/dev-credentials.txt';

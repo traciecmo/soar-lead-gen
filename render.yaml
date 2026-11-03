@@ -1,8 +1,8 @@
-# Render Blueprint for InfuseOS Prospecting. In Render: New → Blueprint → pick this repo.
+# Render Blueprint for SOAR Lead Gen. In Render: New → Blueprint → pick this repo.
 # Starter plan (~$7/month) is needed for the persistent disk that holds the database.
 services:
   - type: web
-    name: infuseos-prospecting
+    name: soar-lead-gen
     runtime: node
     plan: starter
     region: ohio
@@ -21,7 +21,7 @@ services:
       - key: HOST
         value: 0.0.0.0
       - key: FI_DB_PATH
-        value: /var/data/infuse-prospect.db
+        value: /var/data/soar-lead-gen.db
       - key: FI_VAULT_KEY
         generateValue: true   # random secret created once by Render; keep it, or stored API keys can't be decrypted
       - key: FI_ALLOW_PAID_PROVIDERS

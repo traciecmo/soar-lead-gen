@@ -1,4 +1,4 @@
-// Builds (1) public/ for the server and (2) preview/infuse-prospecting.html, a single self-contained
+// Builds (1) public/ for the server and (2) preview/soar-lead-gen.html, a single self-contained
 // page that runs the real service layer in the browser with synthetic data.
 import { build } from 'esbuild';
 import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ copyFileSync('web/index.html', 'public/index.html');
 const out = await build({ entryPoints: ['web/main-preview.js'], bundle: true, format: 'iife', target: 'es2022', write: false, minify: true, legalComments: 'none' });
 const js = out.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const css = readFileSync('web/styles.css', 'utf8');
-const html = `<title>InfuseOS Prospecting</title>
+const html = `<title>SOAR Lead Gen</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=IBM+Plex+Mono:wght@400&display=swap">
@@ -25,5 +25,5 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 ${js}
 </script>
 `;
-writeFileSync('preview/infuse-prospecting.html', html);
+writeFileSync('preview/soar-lead-gen.html', html);
 console.log(`public/ built; preview ${(html.length / 1024).toFixed(0)} KB`);

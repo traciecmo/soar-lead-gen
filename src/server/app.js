@@ -30,7 +30,7 @@ export const RPC_METHODS = new Set([
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2' };
 
 export function createApp({ platform, store, publicDir, secureCookies = false, log = console.log }) {
-  const cookieName = secureCookies ? '__Host-ip_session' : 'ip_session';
+  const cookieName = secureCookies ? '__Host-sl_session' : 'sl_session';
 
   function headers(res, extra = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');

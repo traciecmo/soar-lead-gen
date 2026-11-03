@@ -10,7 +10,7 @@ import { makeAi } from './ai.js';
 export function bootstrap(env = process.env) {
   const prod = env.NODE_ENV === 'production';
   mkdirSync('data', { recursive: true });
-  const dbPath = env.FI_DB_PATH || 'data/infuse-prospect.db';
+  const dbPath = env.FI_DB_PATH || 'data/soar-lead-gen.db';
   const store = new SqliteStore(dbPath);
   store.migrate();
   // Contact data at rest: readable by the service account only.

@@ -1,8 +1,8 @@
 {
-  "name": "infuseos-prospecting",
+  "name": "soar-lead-gen",
   "version": "0.1.0",
   "private": true,
-  "description": "InfuseOS Prospecting — transparent, provenance-first prospect and contact intelligence for multi-workspace teams.",
+  "description": "SOAR Lead Gen — transparent, provenance-first prospect and contact intelligence for multi-workspace teams.",
   "type": "module",
   "engines": { "node": ">=22.13" },
   "scripts": {

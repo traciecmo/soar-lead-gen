@@ -1,4 +1,4 @@
-# 02 — Data Providers & Licensing (InfuseOS Prospecting)
+# 02 — Data Providers & Licensing (SOAR Lead Gen)
 
 Prepared: 2026-10-26, by the Data Providers & Licensing agent
 Scope: Fractional Impact prospecting for (1) private wealth / RIA firms, (2) law firms, (3) other professional-services firms, (4) recruiting experienced marketing executives.
@@ -47,7 +47,7 @@ Scope: Fractional Impact prospecting for (1) private wealth / RIA firms, (2) law
 - **Apollo comes close as an alternative.** Basic is $49/seat/month with 2,500 credits (via [cleanlist.ai](https://www.cleanlist.ai/blog/2026-10-15-apollo-api-guide), not verified on apollo.io). The trade-offs:
   - Its People Search returns **no emails**.
   - Its API terms limit use to "solely for your internal business purposes."
-  - It forbids using the API "to replicate or compete with any Apollo products," which is a risk for a product named InfuseOS ([apollo.io/terms/api](https://www.apollo.io/terms/api) §2, §5(i), CONFIRMED).
+  - It forbids using the API "to replicate or compete with any Apollo products," which is a risk for a product named SOAR Lead Gen ([apollo.io/terms/api](https://www.apollo.io/terms/api) §2, §5(i), CONFIRMED).
   - Keep Apollo as the second adapter.
 - **People Data Labs** charges $0.28 per person record, with a $98 minimum on monthly Pro (CONFIRMED, [docs.peopledatalabs.com/docs/pricing-detail](https://docs.peopledatalabs.com/docs/pricing-detail)). That is better for title and job-history data (useful for recruiting marketing executives) but costs about 3x more per email than Hunter.
 
@@ -85,7 +85,7 @@ The reasons are in section 4.
 | **Hunter verifier** | `valid`, `accept_all`, `invalid`, `disposable`, `unknown` (with `blocked` grouped under unknown), plus a confidence score. CONFIRMED, [help.hunter.io](https://help.hunter.io/en/articles/6103281-what-are-the-possible-verification-statuses-for-an-email). The API also returns `webmail` and `block` flags (ASSUMED). | 0.5 Hunter credit, about **$0.0123** on monthly Starter (CONFIRMED arithmetic: $49 ÷ 4,000 verifications) | Inside the 50 free credits |
 | **Bouncer** | `deliverable`, `risky`, `undeliverable`, `unknown`, each with reason codes; also a 0–100 score, a toxicity score and a `retryAfter` value for greylisting. CONFIRMED, [usebouncer.com/llm-info](https://www.usebouncer.com/llm-info/). | **1,000 for $8**, 5,000 for $35, 10,000 for $60. Credits never expire. **No charge for duplicates or unknown results.** CONFIRMED, [usebouncer.com/pricing](https://www.usebouncer.com/pricing/). | 100 free, no card needed (CONFIRMED) |
 
-**Normalised status enum for InfuseOS:** `valid | invalid | accept_all | unknown | disposable | role | do_not_mail`. Keep `provider_raw` and `checked_at` alongside it.
+**Normalised status enum for SOAR Lead Gen:** `valid | invalid | accept_all | unknown | disposable | role | do_not_mail`. Keep `provider_raw` and `checked_at` alongside it.
 
 ### Is checking over SMTP without sending reliable?
 
@@ -324,7 +324,7 @@ All figures in this section are ASSUMED estimates for planning.
 **A self-built tool cannot replicate a proprietary contact database.**
 
 - ZoomInfo, Apollo and Seamless combine contributed data, crawling, phone validation and research teams across hundreds of millions of profiles. They also maintain those profiles continuously. That compilation is their product and is protected by contract.
-- InfuseOS will **orchestrate** licensed lookups. It will **not** own a comparable contact graph.
+- SOAR Lead Gen will **orchestrate** licensed lookups. It will **not** own a comparable contact graph.
 - Any contacts stored stay governed by the source vendor's terms. With Hunter that means internal use, with the user as data controller.
 - Contacts decay at roughly 20–30% a year (ASSUMED), so they need periodic re-verification.
 

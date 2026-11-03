@@ -11,7 +11,7 @@ if (!existsSync('public/index.html')) {
 const port = Number(env.PORT || 8787);
 const app = createApp({ platform, store, publicDir: 'public', secureCookies: env.FI_SECURE_COOKIES ? env.FI_SECURE_COOKIES === 'true' : prod });
 app.listen(port, env.HOST || '127.0.0.1', () => {
-  console.log(`InfuseOS Prospecting on http://${env.HOST || '127.0.0.1'}:${port}`);
+  console.log(`SOAR Lead Gen on http://${env.HOST || '127.0.0.1'}:${port}`);
   console.log(`paid providers ${platform.config.allowPaidProviders ? 'ENABLED' : 'disabled'} · live CRM ${platform.config.allowLiveCrm ? 'ENABLED' : 'disabled'} · AI wording ${platform.ai ? 'on' : 'off (template)'}`);
 });
 if (env.FI_INLINE_WORKER !== 'false') startWorker(platform);

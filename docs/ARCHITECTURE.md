@@ -9,7 +9,7 @@ preview (same web/app.js) ──in-memory─────────────
 background worker (src/server/worker.js or inline) ──▶ Platform.runNextJob() ──┘
 ```
 - **One service layer** (`Platform`) holds every rule: authentication context in, authorization, tenant scoping, validation, provenance, suppression, cost controls, approvals, audit. The HTTP layer only establishes identity, CSRF and headers, and exposes a whitelisted set of methods. The browser preview runs the same `Platform` on an in-memory store, so the preview behaves like production.
-- **No framework, one dependency** (esbuild, build-time only). Node 22 built-in SQLite. That keeps the attack surface and hosting cost minimal and makes the module easy to merge into InfuseOS later.
+- **No framework, one dependency** (esbuild, build-time only). Node 22 built-in SQLite. That keeps the attack surface and hosting cost minimal and makes the module easy to merge into SOAR Lead Gen later.
 
 ## Tenancy
 Organization → workspaces (internal or client) → memberships (user × workspace × role). Every record carries `workspaceId`. Every service call goes through `#access(ctx, workspaceId, permission)`, which returns 404 (not 403) for workspaces outside the caller's membership so other clients' workspaces can't be discovered. Every record lookup checks `record.workspaceId === workspaceId`. Credentials are encrypted with AES-256-GCM using the workspace and provider as authenticated data, so a ciphertext copied between workspaces will not decrypt. Suppressions are per workspace, with an optional organization-wide list that only the organization owner can read in clear.

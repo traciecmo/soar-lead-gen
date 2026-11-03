@@ -1,6 +1,6 @@
 # 01 — Competitive Research: B2B Prospecting & Contact-Intelligence Platforms
 
-**Prepared for:** InfuseOS Prospecting (Fractional Impact)
+**Prepared for:** SOAR Lead Gen (Fractional Impact)
 **Research date:** 2026-10-26 (all "seen" dates below are 2026-10-26 unless stated)
 **Method:** Public web only (WebSearch + WebFetch). No logins, no trials, no private systems.
 **Scope:** Seamless.AI (primary), Apollo.io, ZoomInfo, Lusha, Cognism; RocketReach and Clay as brief add-ons.
@@ -219,7 +219,7 @@ Legend: **[P]** = primary source (vendor or government/court). **[S]** = seconda
   - An orchestration layer over 100+ data providers using "waterfall" enrichment, where providers are tried in sequence.
   - Plans: Free, Launch from about $185/month, Growth from about $495/month.
   - Two meters: "Data Credits" and "Actions" (the latter added Mar 2026). Unlimited seats. No native sequencer.
-- **Relevance:** shows the market is moving toward **multi-source waterfall plus per-field provenance**, a model InfuseOS can adopt in its own original way.
+- **Relevance:** shows the market is moving toward **multi-source waterfall plus per-field provenance**, a model SOAR Lead Gen can adopt in its own original way.
 
 ---
 
@@ -235,7 +235,7 @@ Legend: **[P]** = primary source (vendor or government/court). **[S]** = seconda
   - The registry is searchable at the Texas SOS portal. **I did not complete lookups** of these vendors there. Seamless self-reports Texas registration.
 - **Illinois IRPA / California Civ. Code 3344 line of cases** (RocketReach, Seamless, ZoomInfo):
   - **Showing a real person's name or profile in free search previews or trials to sell subscriptions is a live litigation risk.**
-  - This is directly relevant to any public-facing "search preview" or demo InfuseOS might build.
+  - This is directly relevant to any public-facing "search preview" or demo SOAR Lead Gen might build.
 
 ---
 
@@ -264,7 +264,7 @@ Legend: **[P]** = primary source (vendor or government/court). **[S]** = seconda
 | **Contract lock-in** | 60-day auto-renew notice (Seamless). Annual-only plans with escalators (ZoomInfo) | Small firms get trapped. Transparency is a selling point |
 | **Telemarketing compliance** | Only Cognism prominently screens against DNC lists | TCPA and state mini-TCPA (incl. Texas) exposure when calling mobiles |
 
-### 4c. Product requirements and differentiators for InfuseOS Prospecting (original, transparency-first)
+### 4c. Product requirements and differentiators for SOAR Lead Gen (original, transparency-first)
 These are original requirements, not copies of any vendor's UI, branding or methods.
 
 1. **Field-level provenance ledger.** Every email, phone, title and company value stores its source class (user-entered, licensed provider X, public web page URL, inferred pattern), acquisition date and lawful-basis note, and shows it on hover. No "black-box" records.

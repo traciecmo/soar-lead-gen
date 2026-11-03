@@ -6,13 +6,13 @@ import { ProviderError } from './providers.js';
 
 export const GHL_CSV_HEADERS = [
   'First Name', 'Last Name', 'Email', 'Phone', 'Company Name', 'Website', 'City', 'State', 'Country', 'Source', 'Tags', 'DND',
-  'Job Title', 'ICP Segment', 'Fit Score', 'InfuseOS Prospect ID', 'Data Provenance', 'Approved By', 'Approved At', 'Note',
+  'Job Title', 'ICP Segment', 'Fit Score', 'SOAR Prospect ID', 'Data Provenance', 'Approved By', 'Approved At', 'Note',
   'Pipeline', 'Stage', 'Opportunity Name', 'Status',
 ];
 
 // rows: [{ prospect, company, contact, approvedByName }] — caller has already enforced permissions,
 // approval and suppression; this function only formats authorized fields.
-export function buildGhlCsv(rows, { dndMode = 'tag', batchId, pipelineName = 'InfuseOS Prospecting' } = {}) {
+export function buildGhlCsv(rows, { dndMode = 'tag', batchId, pipelineName = 'SOAR Lead Gen' } = {}) {
   const seen = new Set();
   const out = [];
   for (const { prospect, company, contact, approvedByName, provenance, allowedFields, synthetic } of rows) {
@@ -20,7 +20,7 @@ export function buildGhlCsv(rows, { dndMode = 'tag', batchId, pipelineName = 'In
     const email = String(f(contact, 'email') || '').toLowerCase();
     if (email && seen.has(email)) continue;
     if (email) seen.add(email);
-    const tags = ['infuse-prospect', `icp-${slug(prospect.icpName || prospect.track)}`, `batch-${batchId}`];
+    const tags = ['soar-lead', `icp-${slug(prospect.icpName || prospect.track)}`, `batch-${batchId}`];
     if (dndMode === 'tag') tags.push('no-sms-no-call');
     if (synthetic) tags.push('synthetic-demo');
     const name = String(f(contact, 'fullName') || '');
@@ -34,13 +34,13 @@ export function buildGhlCsv(rows, { dndMode = 'tag', batchId, pipelineName = 'In
       City: f(contact, 'city') || f(company, 'city'),
       State: f(contact, 'state') || f(company, 'state'),
       Country: 'US',
-      Source: 'InfuseOS Prospecting',
+      Source: 'SOAR Lead Gen',
       Tags: tags.join(','),
       DND: dndMode === 'all' ? 'true' : '',
       'Job Title': f(contact, 'title'),
       'ICP Segment': prospect.icpName || '',
       'Fit Score': prospect.fitSnapshot?.score ?? '',
-      'InfuseOS Prospect ID': prospect.id,
+      'SOAR Prospect ID': prospect.id,
       'Data Provenance': provenance,
       'Approved By': approvedByName || '',
       'Approved At': prospect.approvedAt ? prospect.approvedAt.slice(0, 10) : '',
@@ -96,7 +96,7 @@ export class GhlAdapter {
     if (existing && remoteDnd(existing)) return { action: 'skipped_remote_dnd', remoteId: existing.id };
     const body = {
       locationId, firstName: contact.firstName, lastName: contact.lastName, email: contact.email || undefined, phone: contact.phone || undefined,
-      companyName: contact.companyName, website: contact.website, city: contact.city, state: contact.state, source: 'InfuseOS Prospecting',
+      companyName: contact.companyName, website: contact.website, city: contact.city, state: contact.state, source: 'SOAR Lead Gen',
       tags: contact.tags,
     };
     if (dndMode !== 'none') body.dndSettings = { SMS: { status: 'active' }, Call: { status: 'active' } };

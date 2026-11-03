@@ -39,7 +39,7 @@ const rpc = (s, method, args, extra = {}) => fetch(base + '/api/rpc', { method: 
 
 test('login sets an HttpOnly SameSite cookie; wrong password is generic; lockout after 5 failures', async () => {
   const s = await login('owner');
-  assert.ok(s.cookie.startsWith('ip_session='));
+  assert.ok(s.cookie.startsWith('sl_session='));
   const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'viewer@fi-demo.example', password: 'nope' }) });
   assert.equal(r.status, 401);
   const unknown = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'ghost@x.example', password: 'nope' }) });

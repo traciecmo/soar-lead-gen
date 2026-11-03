@@ -1,7 +1,7 @@
 # QA review — Testing & Release Readiness / Security
 
 Reviewer: independent QA (did not write the code). Date: 2026-10-26.
-Scope: `src/core/**`, `src/store/**`, `src/server/**`, `web/**`, the built `public/app.js` and `preview/infuse-prospecting.html`.
+Scope: `src/core/**`, `src/store/**`, `src/server/**`, `web/**`, the built `public/app.js` and `preview/soar-lead-gen.html`.
 
 How to reproduce: `npm test` (all suites), or `node --disable-warning=ExperimentalWarning --test test/qa-review.test.js`.
 
@@ -9,7 +9,7 @@ How to reproduce: `npm test` (all suites), or `node --disable-warning=Experiment
 - `test/qa-review.test.js` has 30 tests. **20 fail on purpose**: each one exposes a defect, tagged `[QA-xx]` below. The other 10 pass and document protections that were verified.
 - No production code was changed.
 
-UI checks used Playwright and Chromium against `preview/infuse-prospecting.html`:
+UI checks used Playwright and Chromium against `preview/soar-lead-gen.html`:
 
 - a crawler that clicks every button in every view and tab for each role (owner, prospector, reviewer, viewer, clientadmin), plus each modal's primary action;
 - scripted end-to-end flows;

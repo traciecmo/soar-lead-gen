@@ -1,6 +1,6 @@
-# InfuseOS Prospecting — status (2026-10-26)
+# SOAR Lead Gen — status (2026-10-26)
 
-Code is in infuseos-prospecting.zip; the preview is published as the "InfuseOS Prospecting" artifact.
+Code is in soar-lead-gen.zip; the preview is published as the "SOAR Lead Gen" artifact.
 
 ## Done
 - Research: research/01-competitors.md, 02-data-providers.md, 03-crm.md, 04-privacy-governance.md
