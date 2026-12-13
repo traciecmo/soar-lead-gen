@@ -31,4 +31,5 @@ const ws = await platform.createWorkspace({ user }, { name: `${orgName} — Pros
 await platform.installStarterProfiles({ user }, ws.id);
 // Caps sized for Hunter's free plan (50 credits/month). Raise them in Data Settings if you upgrade.
 await platform.updateSettings({ user }, ws.id, { monthlyCreditCap: 50, perUserDailyCredits: 25, approvalThresholdCredits: 10, senderName: name, senderOrg: orgName });
-process.stdout.write(`Owner created for ${email} in "${orgName}". Temporary password (shown once): ${temp}\n`);
+const line = '='.repeat(56);
+process.stdout.write(`\n${line}\n  Owner created for ${email} in "${orgName}".\n  Temporary password:\n\n      ${temp}\n\n  Copy it now. It is shown only once.\n  Lost it? Run: node scripts/reset-password.js ${email}\n${line}\n\n`);
