@@ -24,8 +24,12 @@ export function verifyPassword(pw, stored) {
 const DUMMY = hashPassword('dummy-password-for-timing');
 export const verifyAgainstDummy = (pw) => verifyPassword(pw, DUMMY);
 
+// Temporary passwords: 4 groups of 5 from an alphabet with no look-alikes (no 0/O, 1/l/I), ~98 bits.
+const SAFE = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export function generatePassword() {
-  return randomBytes(15).toString('base64url');
+  const out = [];
+  while (out.length < 20) { for (const b of randomBytes(32)) if (b < SAFE.length * 4 && out.length < 20) out.push(SAFE[b % SAFE.length]); }
+  return [0, 5, 10, 15].map((i) => out.slice(i, i + 5).join('')).join('-');
 }
 export const newToken = () => randomBytes(32).toString('base64url');
 export const tokenHash = (t) => createHash('sha256').update(String(t)).digest('hex');

@@ -48,6 +48,11 @@ test('login sets an HttpOnly SameSite cookie; wrong password is generic; lockout
   const locked = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'reviewer@fi-demo.example', password: pw.reviewer }) });
   assert.equal(locked.status, 429);
 });
+test('a password pasted with surrounding whitespace still signs in', async () => {
+  const email = USERS.find((u) => u.key === 'viewer').email;
+  const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: '  ' + pw.viewer + '\n' }) });
+  assert.equal(r.status, 200);
+});
 test('RPC requires session, CSRF token and same origin; unknown methods are refused', async () => {
   const s = await login('owner');
   assert.equal((await fetch(base + '/api/rpc', { method: 'POST', body: '{}' })).status, 401);

@@ -98,7 +98,9 @@ export function createApp({ platform, store, publicDir, secureCookies = false, l
       const key = `login:${email}`;
       if (await locked(key)) throw new AppError(429, 'locked', 'Too many attempts. Try again in 15 minutes.');
       const user = email ? await store.findOne('users', { emailKey: email }) : null;
-      const ok = user && !user.disabled ? verifyPassword(b.password, user.passwordHash) : (verifyAgainstDummy(String(b.password || '')), false);
+      // Copying from a terminal often adds a space or line break at either end; those are never part of a password.
+      const pw = String(b.password || '').replace(/^\s+|\s+$/g, '');
+      const ok = user && !user.disabled ? verifyPassword(pw, user.passwordHash) : (verifyAgainstDummy(pw), false);
       await throttle(key, ok);
       if (!ok) { await platform.audit({ orgId: user?.orgId || 'unknown', user: user ? { id: user.id, orgId: user.orgId, name: user.name } : null }, 'auth.login_failed', {}).catch(() => {}); throw new AppError(401, 'bad_credentials', 'Email or password is incorrect.'); }
       // Rotate: remove other expired sessions for this user, then issue a fresh token.
