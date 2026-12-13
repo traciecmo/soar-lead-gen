@@ -27,3 +27,7 @@ Decisions: Hunter.io free plan; host on Render; GoHighLevel CSV only (no API tok
 Added: render.yaml + docs/DEPLOY-RENDER.md, /healthz, Hunter "Test connection" (free), owner caps sized for the free plan (50/month),
 "Mark imported" for GHL CSV exports, import of GHL DND/unsubscribe lists into suppression. 93/93 tests pass.
 Next: Tracie creates a private GitHub repo + Render account; deploy; create owner; import SEC file; add Hunter key.
+
+## Update 2026-12-12
+Code pushed to GitHub: traciecmo/soar-lead-gen (main). Repo was created public; recommend switching to private.
+Next: Render → New → Blueprint → this repo; create owner via Shell; import SEC file; add Hunter key.

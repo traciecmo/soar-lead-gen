@@ -133,10 +133,12 @@ export class Platform {
 
   // ================= Orgs, workspaces, members =================
   async bootstrapOrg({ orgName, owner }) {
+    // Validate before writing anything, so a typo never leaves an empty organization behind.
+    if (!normEmail(owner.email)) throw invalid(`Owner email is invalid: "${str(owner.email, 120)}".`);
+    if (await this.store.findOne('users', { emailKey: normEmail(owner.email) })) throw conflict('A user with that email already exists. Sign in instead.');
     const org = { id: uid('org_'), name: str(orgName, 120), createdAt: this.now() };
     await this.store.insert('orgs', org);
     const user = { id: uid('usr_'), orgId: org.id, orgRole: 'owner', email: normEmail(owner.email), emailKey: normEmail(owner.email), name: str(owner.name, 120), passwordHash: owner.passwordHash || null, createdAt: this.now() };
-    if (!user.email) throw invalid('Owner email is invalid.');
     await this.store.insert('users', user);
     await this.audit({ user }, 'org.created', { details: { orgName: org.name } });
     return { org, user };
